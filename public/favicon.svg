@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Ashenkeep">
+  <!-- Procedurally authored icon: an ember keystone over dark stone. No external assets. -->
+  <defs>
+    <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3B3550" />
+      <stop offset="1" stop-color="#1B1727" />
+    </linearGradient>
+    <radialGradient id="ember" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#FFD27A" />
+      <stop offset="0.55" stop-color="#FF6A1F" />
+      <stop offset="1" stop-color="#8B2FC9" stop-opacity="0.15" />
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#12101A" />
+  <path d="M32 8 L52 20 V44 L32 56 L12 44 V20 Z" fill="url(#stone)" stroke="#54496B" stroke-width="1.5" />
+  <circle cx="32" cy="32" r="12" fill="url(#ember)" />
+  <path d="M32 20 L36 31 H43 L37 37 L39 48 L32 41 L25 48 L27 37 L21 31 H28 Z" fill="#FFD27A" opacity="0.9" />
+</svg>

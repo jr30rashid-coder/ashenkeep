@@ -1,0 +1,254 @@
+/*
+  Base stylesheet for P0: tokens, loading screen, error screen, debug overlay.
+
+  Mobile hardening (overscroll / text selection / safe areas) is applied from the
+  start because retrofitting it after the HUD exists is error prone
+  (docs/04 §4, docs/03 §8).
+*/
+
+:root {
+  --color-bg: #12101a;
+  --color-bg-soft: #17131f;
+  --color-stone: #2a2536;
+  --color-stone-light: #3b3550;
+  --color-ember: #ff6a1f;
+  --color-ember-bright: #ffb347;
+  --color-ember-core: #ffd27a;
+  --color-corruption: #8b2fc9;
+  --color-danger: #ff2e63;
+  --color-gold: #e8c170;
+  --color-text: #f3ebdd;
+  --color-text-dim: #b9aecb;
+
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --tap-min: 56px;
+
+  --font-ui:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans Arabic',
+    sans-serif;
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  /* No pull-to-refresh, no accidental text selection while dragging (P1 input). */
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  /* Respect notches / home indicator on phones (docs/04 P5). */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+#render-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+  touch-action: none;
+}
+
+/* ---------- Loading screen ---------- */
+
+.loading-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background: radial-gradient(circle at 50% 40%, #241c33 0%, var(--color-bg) 62%);
+  transition:
+    opacity 320ms ease,
+    visibility 320ms ease;
+}
+
+.loading-screen.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loading-screen__title {
+  margin: 0;
+  font-size: clamp(20px, 5vw, 34px);
+  letter-spacing: 0.06em;
+  color: var(--color-ember-core);
+  text-shadow: 0 0 24px rgb(255 106 31 / 45%);
+}
+
+.loading-screen__subtitle {
+  margin: 0;
+  color: var(--color-text-dim);
+  font-size: 14px;
+}
+
+.loading-screen__bar {
+  width: min(340px, 72vw);
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  overflow: hidden;
+}
+
+.loading-screen__fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-ember), var(--color-ember-core));
+  transition: width 240ms ease;
+}
+
+.loading-screen__label {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--color-text);
+  opacity: 0.85;
+}
+
+.loading-screen__hint {
+  margin: 18px 0 0;
+  max-width: 420px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--color-text-dim);
+}
+
+/* ---------- Error screen ---------- */
+
+.error-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  background: color-mix(in oklab, var(--color-bg) 88%, black);
+}
+
+.error-screen pre {
+  max-width: min(680px, 90vw);
+  max-height: 34vh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: rgb(0 0 0 / 45%);
+  color: var(--color-text-dim);
+  font-size: 11px;
+  text-align: start;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.button {
+  min-height: var(--tap-min);
+  min-width: 160px;
+  padding: 0 20px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: var(--radius-md);
+  background: var(--color-stone);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.button--primary {
+  border-color: transparent;
+  background: linear-gradient(180deg, var(--color-ember), #c94f12);
+  color: #1a1015;
+  font-weight: 700;
+}
+
+/* ---------- Debug overlay ---------- */
+
+.debug-overlay {
+  position: absolute;
+  inset-block-start: calc(8px + env(safe-area-inset-top));
+  inset-inline-start: calc(8px + env(safe-area-inset-left));
+  z-index: 50;
+  min-width: 168px;
+  padding: 8px 10px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 10px;
+  background: rgb(10 8 14 / 82%);
+  backdrop-filter: blur(6px);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  pointer-events: none;
+  unicode-bidi: isolate;
+}
+
+.debug-overlay[hidden] {
+  display: none;
+}
+
+.debug-overlay__title {
+  margin-block-end: 4px;
+  color: var(--color-ember-bright);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.debug-overlay__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.debug-overlay__name {
+  color: var(--color-text-dim);
+}
+
+.debug-overlay__value {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Reduced motion (docs/02 §13 safety rule) ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body[data-direction='rtl'] .debug-overlay {
+  direction: rtl;
+  text-align: start;
+}
