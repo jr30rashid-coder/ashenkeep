@@ -32,6 +32,8 @@ export const en = {
   'menu.play': 'Play',
   'menu.settings': 'Settings',
   'menu.language': 'Language',
+  'hud.dash': 'Dash',
+  'hud.nova': 'Nova',
   'common.close': 'Close',
   'common.back': 'Back',
   'common.on': 'On',

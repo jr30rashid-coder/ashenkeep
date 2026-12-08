@@ -33,6 +33,8 @@ export const ar: Record<TranslationKey, string> = {
   'menu.play': 'العب',
   'menu.settings': 'الإعدادات',
   'menu.language': 'اللغة',
+  'hud.dash': 'تفادي',
+  'hud.nova': 'نوفا',
   'common.close': 'إغلاق',
   'common.back': 'رجوع',
   'common.on': 'مفعّل',

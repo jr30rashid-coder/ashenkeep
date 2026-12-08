@@ -12,6 +12,8 @@ import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine.js';
 import { SceneInstrumentation } from '@babylonjs/core/Instrumentation/sceneInstrumentation.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import { createI18n, type I18n } from '../ui/i18n/index.js';
+import { QUALITY_TIERS } from '../render/quality.js';
+import type { QualityLevel } from '../save/schema.js';
 
 export interface DebugStats {
   fps: number;
@@ -33,6 +35,8 @@ export interface DebugOverlay {
   toggle(): void;
   update(stats: Partial<DebugStats>): void;
   attach(engine: AbstractEngine, scene: Scene): void;
+  /** Registers the handler used by the quality buttons (docs/04 P1 task 3). */
+  onQualityRequested(handler: (level: QualityLevel) => void): void;
   dispose(): void;
 }
 
@@ -79,6 +83,30 @@ export function createDebugOverlay(
     element.append(row);
     cells.set(key, value);
   }
+
+  // ---- quality switch (0..3) ------------------------------------------------
+  const qualityRow = document.createElement('div');
+  qualityRow.className = 'debug-overlay__quality';
+  const qualityButtons: HTMLButtonElement[] = [];
+  let qualityHandler: ((level: QualityLevel) => void) | null = null;
+  for (const level of [0, 1, 2, 3] as QualityLevel[]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'debug-overlay__quality-button';
+    button.textContent = String(level);
+    button.title = QUALITY_TIERS[level].label;
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      qualityHandler?.(level);
+      for (let i = 0; i < qualityButtons.length; i += 1) {
+        qualityButtons[i]?.classList.toggle('is-active', i === level);
+      }
+    });
+    qualityButtons.push(button);
+    qualityRow.append(button);
+  }
+  element.append(qualityRow);
 
   let visible = false;
   element.hidden = true;
@@ -137,6 +165,9 @@ export function createDebugOverlay(
       instrumentation?.dispose();
       // drawCallsCounter is always captured by SceneInstrumentation.
       instrumentation = new SceneInstrumentation(scene);
+    },
+    onQualityRequested(handler: (level: QualityLevel) => void): void {
+      qualityHandler = handler;
     },
     dispose(): void {
       instrumentation?.dispose();

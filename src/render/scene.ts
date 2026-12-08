@@ -1,111 +1,139 @@
 /**
- * Babylon scene bootstrap for P0.
+ * Babylon scene assembly for P1.
  *
- * Deliberately empty of gameplay: a single rotating cube proves the engine loop,
- * camera, lighting and resize path work end to end (docs/04 P0 task 11).
+ * Builds: procedural textures -> materials -> static arena (merged + frozen) ->
+ * warden -> lighting/atmosphere -> stress swarm (optional).
  *
  * Babylon imports are deep *with* their side effects (docs/03 §1 trap):
- * StandardMaterial registers itself only when its module is imported, and the
- * box builder needs its own registration.
+ * StandardMaterial only registers itself when its module is imported, and every
+ * builder needs its own registration module.
  */
-import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js';
-import { Camera } from '@babylonjs/core/Cameras/camera.js';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js';
-import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
-import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
+import { Color4 } from '@babylonjs/core/Maths/math.color.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
-import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import { Scene } from '@babylonjs/core/scene.js';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import type { Engine } from '@babylonjs/core/Engines/engine.js';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 
 // Side-effect registrations required in a production build.
 import '@babylonjs/core/Materials/standardMaterial.js';
 import '@babylonjs/core/Meshes/Builders/boxBuilder.js';
-import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js';
+import '@babylonjs/core/Meshes/Builders/cylinderBuilder.js';
+import '@babylonjs/core/Meshes/Builders/sphereBuilder.js';
+import '@babylonjs/core/Layers/thinGlowLayer.js';
+import '@babylonjs/core/Layers/effectLayerSceneComponent.js';
+import '@babylonjs/core/Meshes/thinInstanceMesh.js';
+
+import { PALETTE, createProceduralTextures, type ProceduralTextures } from './textures.js';
+import { createMaterials, type MaterialSet } from './materials.js';
+import { buildArena, type ArenaBundle } from './builders/arena.js';
+import { buildWarden, type WardenVisual } from './builders/warden.js';
+import { createIsoCamera, type IsoCamera } from './camera.js';
+import { createLighting, type LightingRig } from './lighting.js';
+import { qualityDescriptor, type QualityDescriptor } from './quality.js';
+import { createStressSwarm, type StressSwarm } from './instancing/stress-swarm.js';
+import type { QualityLevel } from '../save/schema.js';
 
 export interface SceneBundle {
   readonly scene: Scene;
-  readonly camera: ArcRotateCamera;
-  readonly spinTarget: Mesh;
-  /** Advances the idle spin; called from the render hook, not the sim. */
-  spin(dt: number): void;
+  readonly camera: IsoCamera;
+  readonly arena: ArenaBundle;
+  readonly warden: WardenVisual;
+  readonly lighting: LightingRig;
+  readonly materials: MaterialSet;
+  readonly textures: ProceduralTextures;
+  readonly stress: StressSwarm | null;
+  readonly floorMesh: Mesh;
+  /** Switches visual tier without rebuilding meshes. */
+  applyQuality(level: QualityLevel): void;
+  /** Total meshes/materials/textures; used by the debug overlay and the leak gate. */
+  stats(): { meshes: number; materials: number; textures: number; drawCalls: number };
+  resize(width: number, height: number): void;
   dispose(): void;
 }
 
-/** Camera lock values come from docs/02 §1 (isometric, player cannot orbit). */
-const CAMERA_ALPHA = -Math.PI / 4;
-const CAMERA_BETA = 0.9553;
-const ORTHO_HALF_HEIGHT = 9;
+export interface SceneOptions {
+  engine: Engine;
+  quality: QualityLevel;
+  isMobile: boolean;
+  /** Enable the ?stress=1 swarm. */
+  stress: boolean;
+  stressCount?: number | undefined;
+}
 
-export function createSceneBundle(engine: Engine): SceneBundle {
-  const scene = new Scene(engine);
+export function createSceneBundle(options: SceneOptions): SceneBundle {
+  const scene = new Scene(options.engine);
   scene.clearColor = new Color4(0.071, 0.063, 0.102, 1); // #12101A
-  scene.ambientColor = new Color3(0.14, 0.12, 0.2);
-  // No pointer picking yet; hit tests are geometric (docs/03 §5).
+  // No pointer picking: build-site hit tests are geometric (docs/03 §5).
   scene.skipPointerMovePicking = true;
+  scene.skipPointerDownPicking = true;
+  scene.skipPointerUpPicking = true;
+  scene.autoClear = true;
+  scene.blockMaterialDirtyMechanism = true;
 
-  const camera = new ArcRotateCamera('camera', CAMERA_ALPHA, CAMERA_BETA, 24, Vector3.Zero(), scene);
-  camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-  camera.orthoTop = ORTHO_HALF_HEIGHT;
-  camera.orthoBottom = -ORTHO_HALF_HEIGHT;
-  camera.orthoLeft = -ORTHO_HALF_HEIGHT * (engine.getRenderWidth() / Math.max(1, engine.getRenderHeight()));
-  camera.orthoRight = -camera.orthoLeft;
-  // Locked: no user rotation, no zoom, no panning.
-  camera.inputs.clear();
-  camera.lowerRadiusLimit = camera.radius;
-  camera.upperRadiusLimit = camera.radius;
+  // A hemispheric light must exist before materials compile, otherwise the first
+  // frame is rendered with a null light list and looks black.
+  const bootstrap = new HemisphericLight('bootstrap', new Vector3(0, 1, 0), scene);
+  bootstrap.intensity = 0.5;
 
-  const hemispheric = new HemisphericLight('fill', new Vector3(0.2, 1, 0.1), scene);
-  hemispheric.intensity = 0.45;
-  hemispheric.diffuse = new Color3(0.55, 0.58, 0.85);
-  hemispheric.groundColor = new Color3(0.08, 0.07, 0.12);
+  const textures = createProceduralTextures(scene);
+  const materials = createMaterials(scene, { textures, quality: options.quality });
+  const arena = buildArena(scene, materials);
+  const warden = buildWarden(scene, materials);
+  const camera = createIsoCamera(scene, options.isMobile, options.quality);
+  const lighting = createLighting(scene, qualityDescriptor(options.quality));
 
-  const key = new DirectionalLight('key', new Vector3(-0.6, -1, -0.4), scene);
-  key.intensity = 0.9;
-  key.diffuse = new Color3(1, 0.72, 0.45);
-  key.position = new Vector3(12, 18, 10);
+  bootstrap.setEnabled(false);
 
-  const box = CreateBox('probe', { size: 2 }, scene);
-  box.position.y = 1;
-  const material = new StandardMaterial('probeMat', scene);
-  material.diffuseColor = new Color3(0.33, 0.17, 0.79); // corruption violet
-  material.emissiveColor = new Color3(0.08, 0.03, 0.14);
-  material.specularColor = new Color3(0.2, 0.2, 0.25);
-  box.material = material;
+  const stress = options.stress ? createStressSwarm(scene, materials, options.stressCount) : null;
 
-  const ground = CreateBox('ground', { width: 24, depth: 24, height: 0.4 }, scene);
-  ground.position.y = -0.2;
-  const groundMaterial = new StandardMaterial('groundMat', scene);
-  groundMaterial.diffuseColor = new Color3(0.1, 0.09, 0.16);
-  groundMaterial.specularColor = Color3.Black();
-  ground.material = groundMaterial;
-
-  let angle = 0;
-  const onResize = (): void => {
-    const aspect = engine.getRenderWidth() / Math.max(1, engine.getRenderHeight());
-    camera.orthoTop = ORTHO_HALF_HEIGHT;
-    camera.orthoBottom = -ORTHO_HALF_HEIGHT;
-    camera.orthoLeft = -ORTHO_HALF_HEIGHT * aspect;
-    camera.orthoRight = ORTHO_HALF_HEIGHT * aspect;
-  };
-  engine.onResizeObservable.add(onResize);
-  window.addEventListener('resize', onResize);
-  onResize();
+  let descriptor: QualityDescriptor = qualityDescriptor(options.quality);
 
   return {
     scene,
     camera,
-    spinTarget: box,
-    spin(dt: number): void {
-      angle += dt * 0.6;
-      box.rotation.y = angle;
-      box.position.y = 1 + Math.sin(angle * 2) * 0.08;
+    arena,
+    warden,
+    lighting,
+    materials,
+    textures,
+    stress,
+    floorMesh: arena.floor,
+    applyQuality(level: QualityLevel): void {
+      descriptor = qualityDescriptor(level);
+      lighting.applyQuality(descriptor);
+      // The toon ramp is the cheapest thing to shed at the lowest tiers.
+      if (descriptor.level >= 2) {
+        materials.stone.diffuseTexture = textures.toonRamp;
+        materials.warden.diffuseTexture = textures.toonRamp;
+      } else {
+        materials.stone.diffuseTexture = null;
+        materials.warden.diffuseTexture = null;
+      }
+    },
+    stats(): { meshes: number; materials: number; textures: number; drawCalls: number } {
+      return {
+        meshes: scene.meshes.length,
+        materials: scene.materials.length,
+        textures: scene.textures.length,
+        // The authoritative draw-call count lives in SceneInstrumentation (debug overlay).
+        drawCalls: 0,
+      };
+    },
+    resize(width: number, height: number): void {
+      camera.resize(width, height);
     },
     dispose(): void {
-      window.removeEventListener('resize', onResize);
+      stress?.dispose();
+      warden.dispose();
+      arena.dispose();
+      lighting.dispose();
+      materials.dispose();
+      textures.dispose();
+      camera.dispose();
       scene.dispose();
+      void descriptor;
+      void PALETTE;
     },
   };
 }

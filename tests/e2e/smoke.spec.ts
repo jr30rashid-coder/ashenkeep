@@ -1,14 +1,34 @@
 /**
- * E2E smoke: the production build boots, renders, exposes its debug surface and
- * switches language direction. Runs against `npm run preview` (see playwright.config).
+ * E2E smoke: the production build boots, renders the P1 arena, exposes its debug
+ * surface, moves the warden and switches language direction. Runs against
+ * `npm run preview` (see playwright.config.ts).
  *
  * NOTE: browser binaries cannot be downloaded in the agent sandbox; this suite is
  * executed on GitHub Actions CI only (reported as "not run locally").
  */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-test.describe('ASHENKEEP boot', () => {
-  test('renders the scene and exposes the P0 surface', async ({ page }) => {
+interface AshenkeepSurface {
+  phase: string;
+  warden: () => { x: number; z: number };
+  setQuality: (level: 0 | 1 | 2 | 3) => void;
+  i18n: { setLocale: (locale: string) => void };
+  quality: number;
+}
+
+declare global {
+  interface Window {
+    __ASHENKEEP__?: AshenkeepSurface;
+  }
+}
+
+async function waitForBoot(page: Page): Promise<void> {
+  await page.waitForFunction(() => '__ASHENKEEP__' in window, undefined, { timeout: 30_000 });
+  await expect(page.locator('.loading-screen')).toHaveClass(/is-hidden/, { timeout: 30_000 });
+}
+
+test.describe('ASHENKEEP P1 boot', () => {
+  test('renders the arena and exposes the P1 surface', async ({ page }) => {
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
     page.on('console', (message) => {
@@ -17,54 +37,69 @@ test.describe('ASHENKEEP boot', () => {
     page.on('pageerror', (error) => pageErrors.push(error.message));
 
     await page.goto('/');
-
     const canvas = page.locator('#render-canvas');
     await expect(canvas).toBeVisible();
 
-    // WebGL2 context actually created.
     const hasWebgl2 = await canvas.evaluate((element) => {
       const gl = (element as HTMLCanvasElement).getContext('webgl2');
       return gl !== null;
     });
     expect(hasWebgl2).toBe(true);
 
-    // Boot completed and hung the read-only surface.
-    await page.waitForFunction(() => '__ASHENKEEP__' in window, undefined, { timeout: 20_000 });
+    await waitForBoot(page);
+    const phase = await page.evaluate(() => window.__ASHENKEEP__?.phase);
+    expect(phase).toBe('P1');
 
-    const surface = await page.evaluate(() => {
-      const target = (window as unknown as Record<string, unknown>)['__ASHENKEEP__'];
-      return target && typeof target === 'object' ? (target as Record<string, unknown>) : null;
-    });
-    expect(surface).not.toBeNull();
-    expect(surface?.['phase']).toBe('P0');
+    // The right-thumb controls exist and respect the tap target rule.
+    const dash = page.locator('.p1-hud__button--dash');
+    await expect(dash).toBeVisible();
+    const box = await dash.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(56);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(56);
 
-    // Loading screen hides after boot.
-    await expect(page.locator('.loading-screen')).toHaveClass(/is-hidden/, { timeout: 20_000 });
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
 
+  test('moves the warden with the keyboard', async ({ page }) => {
+    await page.goto('/');
+    await waitForBoot(page);
+
+    const before = await page.evaluate(() => window.__ASHENKEEP__?.warden());
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(450);
+    await page.keyboard.up('KeyW');
+    const after = await page.evaluate(() => window.__ASHENKEEP__?.warden());
+
+    expect(before && after).toBeTruthy();
+    const moved = Math.hypot((after?.x ?? 0) - (before?.x ?? 0), (after?.z ?? 0) - (before?.z ?? 0));
+    // Screen-up must translate into a real world displacement.
+    expect(moved).toBeGreaterThan(0.5);
+  });
+
   test('applies RTL by default and LTR for English', async ({ page }) => {
     await page.goto('/');
-    await page.waitForFunction(() => '__ASHENKEEP__' in window, undefined, { timeout: 20_000 });
+    await waitForBoot(page);
 
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
 
-    await page.evaluate(() => {
-      const i18n = (
-        (window as unknown as Record<string, unknown>)['__ASHENKEEP__'] as {
-          i18n: { setLocale(l: string): void };
-        }
-      ).i18n;
-      i18n.setLocale('en');
-    });
+    await page.evaluate(() => window.__ASHENKEEP__?.i18n.setLocale('en'));
     await expect(page.locator('body')).toHaveAttribute('data-direction', 'ltr');
   });
 
-  test('?debug reveals the overlay', async ({ page }) => {
+  test('?debug reveals the overlay with the quality switch', async ({ page }) => {
     await page.goto('/?debug');
-    await page.waitForFunction(() => '__ASHENKEEP__' in window, undefined, { timeout: 20_000 });
+    await waitForBoot(page);
     await expect(page.locator('.debug-overlay')).toBeVisible();
+    await expect(page.locator('.debug-overlay__quality-button')).toHaveCount(4);
+  });
+
+  test('?stress=1 boots without errors', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await page.goto('/?stress=1');
+    await waitForBoot(page);
+    expect(pageErrors).toEqual([]);
   });
 });

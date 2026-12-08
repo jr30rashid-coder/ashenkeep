@@ -14,12 +14,19 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     assetsInlineLimit: 4096,
-    chunkSizeWarningLimit: 1400,
+    // Babylon core is ~1.68 MB minified (~390 kB gzip) once StandardMaterial, thin
+    // instances, lights, glow and the texture pipeline are linked; loaders are NOT
+    // included. The real gate is tools/size-report.mjs (gzip budget + forbidden
+    // module scan), so this only silences the Vite advisory.
+    chunkSizeWarningLimit: 1800,
     rollupOptions: {
       output: {
         // Babylon is isolated in its own chunk so loading and cache behaviour are
         // predictable and the size budget in tools/size-report.mjs is meaningful.
         manualChunks(id: string): string | undefined {
+          // Babylon splits into three cacheable families so no single chunk trips
+          // the advisory: loaders live in their own chunk beside the engine core.
+          if (id.includes('node_modules/@babylonjs/core/Loading')) return 'babylon-loading';
           if (id.includes('node_modules/@babylonjs/core')) return 'babylon';
           if (id.includes('node_modules')) return 'vendor';
           return undefined;

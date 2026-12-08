@@ -1,0 +1,135 @@
+/*
+  P1 on-screen controls only: the floating stick, two right-thumb buttons and a
+  status bar. The final HUD (P5) replaces the bar; the sizing/positioning rules
+  below (>= 56px, safe areas, thumb zones) are meant to survive that rewrite.
+*/
+
+.joystick {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 20;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.joystick[hidden] {
+  display: none;
+}
+
+.joystick__base {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 2px solid rgb(232 193 112 / 28%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 178 71 / 14%) 0%, rgb(18 16 26 / 36%) 70%);
+  box-shadow: 0 0 24px rgb(255 106 31 / 18%) inset;
+}
+
+.joystick__knob {
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffd27a, #ff6a1f 68%, #8b2fc9 130%);
+  box-shadow: 0 0 16px rgb(255 106 31 / 55%);
+  transition: transform 40ms linear;
+}
+
+.p1-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  font-family: var(--font-ui);
+}
+
+.p1-hud__actions {
+  position: absolute;
+  inset-block-end: calc(18px + env(safe-area-inset-bottom));
+  inset-inline-end: calc(18px + env(safe-area-inset-right));
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  pointer-events: auto;
+}
+
+.p1-hud__button {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border: 1px solid rgb(255 210 122 / 26%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, rgb(59 53 80 / 92%), rgb(23 19 31 / 94%));
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  touch-action: none;
+  transition:
+    transform 90ms ease,
+    box-shadow 120ms ease;
+}
+
+.p1-hud__button--dash {
+  border-color: rgb(168 240 255 / 30%);
+  box-shadow: 0 0 18px rgb(92 225 230 / 16%);
+}
+
+.p1-hud__button--nova {
+  border-color: rgb(255 106 31 / 42%);
+  box-shadow: 0 0 22px rgb(255 106 31 / 22%);
+}
+
+.p1-hud__button:active {
+  transform: scale(0.93);
+}
+
+.p1-hud__bar {
+  position: absolute;
+  inset-block-start: calc(10px + env(safe-area-inset-top));
+  inset-inline-end: calc(10px + env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.p1-hud__chip {
+  padding: 5px 10px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 999px;
+  background: rgb(10 8 14 / 66%);
+  color: var(--color-text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(4px);
+}
+
+.p1-hud__chip--fps {
+  color: var(--color-gold);
+}
+
+/* The stick only exists on touch devices. */
+.p1-hud:not(.p1-hud--touch) .joystick {
+  display: none;
+}
+
+/* Very short landscape phones: shrink the right cluster so it never covers the road. */
+@media (max-height: 420px) {
+  .p1-hud__button {
+    width: 62px;
+    height: 62px;
+    font-size: 12px;
+  }
+
+  .p1-hud__actions {
+    gap: 10px;
+    inset-block-end: calc(10px + env(safe-area-inset-bottom));
+  }
+}
+
+body[data-direction='rtl'] .p1-hud__actions {
+  inset-inline-end: calc(18px + env(safe-area-inset-right));
+}
