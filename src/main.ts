@@ -31,6 +31,16 @@ async function boot(): Promise<void> {
 
   const i18n = createI18n(save.settings.locale);
   applyLocaleToDocument(i18n.locale);
+  // Language is a persisted setting: mirror it to <html dir/lang> and to the save.
+  const unsubscribeLocale = i18n.onChange((locale) => {
+    applyLocaleToDocument(locale);
+    const next: SaveData = {
+      ...saveStorage.load(migrateSave).data,
+      settings: { ...save.settings, locale },
+      updatedAt: Date.now(),
+    };
+    saveStorage.save(next);
+  });
 
   const loading = createLoadingScreen(i18n);
   loading.setProgress(0.1);
@@ -131,6 +141,7 @@ async function boot(): Promise<void> {
   });
 
   window.addEventListener('pagehide', () => {
+    unsubscribeLocale();
     unbind();
     loop.stop();
     sceneBundle.dispose();
