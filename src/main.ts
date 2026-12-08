@@ -26,7 +26,8 @@ import { migrateSave } from './save/migrate.js';
 import { createDefaultSave, type QualityLevel, type SaveData } from './save/schema.js';
 import { createP1Hud } from './ui/hud/p1-hud.js';
 import { createWakeLock } from './ui/wake-lock.js';
-import { applyLocaleToDocument, createI18n } from './ui/i18n/index.js';
+import { createI18n } from './ui/i18n/index.js';
+import { bindLocaleToDocument } from './ui/locale-binding.js';
 
 /** Warden speed for the P1 control proof (docs/02 §3: 5.5 u/s). */
 const WARDEN_SPEED = 5.5;
@@ -40,7 +41,18 @@ async function boot(): Promise<void> {
   const save: SaveData = loaded.data ?? createDefaultSave();
 
   const i18n = createI18n(save.settings.locale);
-  applyLocaleToDocument(i18n.locale);
+  // Language is a persisted setting: switch locale -> <html dir/lang> + save file.
+  const localeBinding = bindLocaleToDocument({
+    i18n,
+    onLocaleChanged: (locale) => {
+      const current: SaveData = {
+        ...saveStorage.load(migrateSave).data,
+        settings: { ...save.settings, locale },
+        updatedAt: Date.now(),
+      };
+      saveStorage.save(current);
+    },
+  });
 
   const loading = createLoadingScreen(i18n);
   loading.setProgress(0.1);
@@ -244,7 +256,11 @@ async function boot(): Promise<void> {
       platform: platform.capabilities.id,
       quality: qualityDescriptor(quality).level,
       stress: stressEnabled,
-      i18n,
+      i18n: {
+        locale: i18n.locale,
+        setLocale: (locale: 'ar' | 'en') => i18n.setLocale(locale),
+        t: (key: Parameters<typeof i18n.t>[0]) => i18n.t(key),
+      },
       isMobile: capabilities.isMobile,
       warden: () => ({ x: wardenPosition.x, z: wardenPosition.z }),
       setQuality: (level: QualityLevel) => applyQuality(level),
@@ -254,6 +270,7 @@ async function boot(): Promise<void> {
   });
 
   window.addEventListener('pagehide', () => {
+    localeBinding.dispose();
     unbindAutoPause();
     wakeLock.dispose();
     loop.stop();

@@ -12,7 +12,7 @@ interface AshenkeepSurface {
   phase: string;
   warden: () => { x: number; z: number };
   setQuality: (level: 0 | 1 | 2 | 3) => void;
-  i18n: { setLocale: (locale: string) => void };
+  i18n: { setLocale: (locale: string) => void; locale: string };
   quality: number;
 }
 
@@ -84,8 +84,24 @@ test.describe('ASHENKEEP P1 boot', () => {
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
 
-    await page.evaluate(() => window.__ASHENKEEP__?.i18n.setLocale('en'));
+    // Switch through the real runtime, then verify BOTH the runtime and the DOM:
+    // a locale change that does not reach the document is the exact P1 regression.
+    const switched = await page.evaluate(() => {
+      window.__ASHENKEEP__?.i18n.setLocale('en');
+      return {
+        locale: window.__ASHENKEEP__?.i18n.locale,
+        dir: document.documentElement.dir,
+        lang: document.documentElement.lang,
+        dataDirection: document.body.dataset['direction'],
+      };
+    });
+    expect(switched.locale).toBe('en');
+    expect(switched.dir).toBe('ltr');
+    expect(switched.lang).toBe('en');
+    expect(switched.dataDirection).toBe('ltr');
+
     await expect(page.locator('body')).toHaveAttribute('data-direction', 'ltr');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   });
 
   test('?debug reveals the overlay with the quality switch', async ({ page }) => {
