@@ -257,7 +257,10 @@ async function boot(): Promise<void> {
       quality: qualityDescriptor(quality).level,
       stress: stressEnabled,
       i18n: {
-        locale: i18n.locale,
+        // A live getter, not a snapshot: tests read this right after setLocale().
+        get locale() {
+          return i18n.locale;
+        },
         setLocale: (locale: 'ar' | 'en') => i18n.setLocale(locale),
         t: (key: Parameters<typeof i18n.t>[0]) => i18n.t(key),
       },

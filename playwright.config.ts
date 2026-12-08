@@ -15,7 +15,10 @@ export default defineConfig({
   // slow timer from failing the build while still surfacing real breakage.
   retries: process.env['CI'] ? 2 : 0,
   expect: { timeout: 15_000 },
-  reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
+  // The `github` reporter turns every failure into a check-run annotation, which is
+  // the only failure channel readable from an agent sandbox (CI logs/artifacts live
+  // on a blocked blob host). Keep `list` for human-readable console output.
+  reporter: process.env['CI'] ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     trace: 'on-first-retry',
