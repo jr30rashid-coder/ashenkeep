@@ -235,8 +235,15 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
     step(dt: number, input: WardenMoveInput): void {
       if (!(dt > 0)) return;
 
-      // ---- timers that must advance even while the warden is down -----------
+      // ---- time effects first: a hit-stop freezes gameplay, not the clock ----
       time.update(dt);
+      if (time.frozen) {
+        // 40ms of "impact" (docs/02 §13). Presentation keeps rendering; the world
+        // does not move, which is what makes the hit land.
+        snapshot.write(enemies, typeIdx);
+        return;
+      }
+
       const revived = advanceWardenTimers(warden, dt, WARDEN.reviveDelaySeconds);
       if (revived) {
         warden.x = KEEP.x;

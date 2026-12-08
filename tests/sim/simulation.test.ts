@@ -397,6 +397,27 @@ describe('simulation', () => {
     void charged;
   });
 
+  it('freezes gameplay for the duration of a hit-stop, then resumes', () => {
+    const sim = createSimulation({ seed: 13 });
+    sim.startWave();
+    // Let wave 1 close in so a swing actually happens.
+    let frozeSteps = 0;
+    let previous = { x: sim.warden.x, z: sim.warden.z };
+    for (let i = 0; i < 40 * 60; i += 1) {
+      // Standing still: the guard turn makes the warden face its attacker.
+      sim.step(1 / 60, STILL);
+      if (sim.time.frozen) {
+        frozeSteps += 1;
+        // While frozen the warden must not advance.
+        expect(sim.warden.x).toBeCloseTo(previous.x, 6);
+      }
+      previous = { x: sim.warden.x, z: sim.warden.z };
+    }
+    expect(frozeSteps).toBeGreaterThan(0);
+    // 40ms at 1/60 is ~2-3 steps per hit-stop; still a small fraction of the run.
+    expect(frozeSteps).toBeLessThan(40 * 60 * 0.2);
+  });
+
   it('is deterministic for a given seed', () => {
     const run = (seed: number): string => {
       const sim = createSimulation({ seed });
