@@ -2,11 +2,16 @@
  * Procedural textures, generated ONCE at boot and reused everywhere (docs/02 §2,
  * docs/03 §5 rule 5). No image files are ever loaded.
  *
- * Three artifacts, all authored in code:
- *  1. `toonRamp`       — 3-step gradient ramp for the toon look (docs/02 §17).
- *  2. `radialGlow`     — soft radial additive sprite used by every light pool,
- *                        torch bloom and the keep flame (one DynamicTexture total).
- *  3. `noise`          — subtle value noise for tile vertex-colour variation.
+ * Two artifacts, both authored in code:
+ *  1. `radialGlow` — soft radial additive sprite shared by every light pool, flame
+ *                    halo and the warden's ground ring (one DynamicTexture total).
+ *  2. `noise`      — subtle value noise backing the tile colour variation.
+ *
+ * NOTE on the toon ramp: it used to be a 4x1 DynamicTexture assigned as the diffuse
+ * map. Because primitives carry 0..1 UVs, every floor tile stretched the ramp into
+ * visible diagonal bands. The 3-step ramp therefore moved into VERTEX space
+ * (see TOON_STEPS in vertex-colors.ts), which is cheaper, has no UV seam and reads
+ * identically at quality 0 and 3.
  */
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
@@ -14,7 +19,6 @@ import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 
 export interface ProceduralTextures {
-  readonly toonRamp: Texture;
   readonly radialGlow: DynamicTexture;
   readonly noise: DynamicTexture;
   /** Disposes every generated texture (call on scene teardown). */
@@ -42,20 +46,7 @@ function smoothNoise(x: number, y: number): number {
 }
 
 export function createProceduralTextures(scene: Scene): ProceduralTextures {
-  // ---- 1. Toon ramp: three hard steps, dark -> mid -> lit -------------------
-  const ramp = new DynamicTexture('toonRamp', { width: 4, height: 1 }, scene, false);
-  const rampContext = ramp.getContext();
-  rampContext.fillStyle = '#4a4460';
-  rampContext.fillRect(0, 0, 2, 1);
-  rampContext.fillStyle = '#9d94b8';
-  rampContext.fillRect(2, 0, 1, 1);
-  rampContext.fillStyle = '#fff4dc';
-  rampContext.fillRect(3, 0, 1, 1);
-  ramp.update(false);
-  ramp.wrapU = Texture.CLAMP_ADDRESSMODE;
-  ramp.wrapV = Texture.CLAMP_ADDRESSMODE;
-
-  // ---- 2. Radial glow: single additive sprite for every light pool ----------
+  // ---- 1. Radial glow: single additive sprite for every light pool ----------
   const glowSize = 128;
   const radialGlow = new DynamicTexture('radialGlow', { width: glowSize, height: glowSize }, scene, false);
   const glowContext = radialGlow.getContext();
@@ -76,7 +67,7 @@ export function createProceduralTextures(scene: Scene): ProceduralTextures {
   radialGlow.update(false);
   radialGlow.hasAlpha = true;
 
-  // ---- 3. Tile noise: 64x64 grey value noise -------------------------------
+  // ---- 2. Tile noise: 64x64 grey value noise -------------------------------
   const noiseSize = 64;
   const noise = new DynamicTexture('tileNoise', { width: noiseSize, height: noiseSize }, scene, true);
   const noiseContext = noise.getContext();
@@ -99,11 +90,9 @@ export function createProceduralTextures(scene: Scene): ProceduralTextures {
   noise.wrapV = Texture.WRAP_ADDRESSMODE;
 
   return {
-    toonRamp: ramp,
     radialGlow,
     noise,
     dispose(): void {
-      ramp.dispose();
       radialGlow.dispose();
       noise.dispose();
     },

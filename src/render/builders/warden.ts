@@ -12,6 +12,7 @@
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.js';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder.js';
+import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
@@ -24,6 +25,9 @@ import { applyFakeRimLighting, applyFlatVertexColor } from '../vertex-colors.js'
 
 export interface WardenVisual {
   readonly root: TransformNode;
+  /** Additive gold ring on the floor: allies get a gold ring, enemies a violet bar
+   *  (docs/02 §2 "reading rule"), and it must be visible at quality 0. */
+  readonly groundRing: Mesh;
   /** World position (y = 0) — the sim owns this in P2; P1 moves it with input. */
   readonly position: Vector3;
   /** Facing angle in radians (0 = +Z, screen-down-ish on the isometric view). */
@@ -42,6 +46,7 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
   root.position.set(0, 0, 8);
 
   const meshes: Mesh[] = [];
+  const ringMeshes: Mesh[] = [];
 
   // --- body: tapered cylinder, wider at the shoulders -----------------------
   const body = CreateCylinder(
@@ -70,7 +75,15 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
     scene,
   );
   cloak.position.y = -0.72;
-  applyFakeRimLighting(cloak, { base: PALETTE.stoneDeep, topTint: PALETTE.stone, rim: 0.42, depth: 0.75 });
+  // The cloak is the silhouette that carries the warden at quality 0: deep base,
+  // strong rim, no toon banding so the edge stays a clean continuous line.
+  applyFakeRimLighting(cloak, {
+    base: PALETTE.stoneDeep,
+    topTint: PALETTE.stoneLight,
+    rim: 0.95,
+    depth: 0.85,
+    toon: false,
+  });
   cloak.parent = cloakPivot;
   cloak.material = materials.warden;
   meshes.push(cloak);
@@ -79,7 +92,7 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
   const hood = CreateSphere('wardenHood', { diameter: 0.68, segments: 6 }, scene);
   hood.position.y = 1.95;
   hood.scaling.set(1, 0.92, 1.06);
-  applyFakeRimLighting(hood, { base: PALETTE.stoneDeep, topTint: PALETTE.stoneLight, rim: 0.4 });
+  applyFakeRimLighting(hood, { base: PALETTE.stoneDeep, topTint: PALETTE.stoneLight, rim: 0.8, toon: false });
   hood.parent = root;
   hood.material = materials.warden;
   meshes.push(hood);
@@ -128,11 +141,32 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
   blade.parent = armPivot;
   meshes.push(blade);
 
-  const edge = CreateBox('bladeEdge', { width: 0.045, height: 1.05, depth: 0.045 }, scene);
-  edge.position.set(0.032, 0.84, 0);
+  // Wider, brighter edge so the weapon separates from the dark floor.
+  const edge = CreateBox('bladeEdge', { width: 0.075, height: 1.12, depth: 0.06 }, scene);
+  edge.position.set(0.045, 0.84, 0);
   edge.material = materials.ember;
   edge.parent = armPivot;
   meshes.push(edge);
+
+  // ------------------------------------------------- gold ground ring (ally mark)
+  // Torus lying flat, additive gold, parented to the ROOT but with its Y pinned to
+  // the floor on every frame so the walk bob never lifts the ring off the ground.
+  const ring = CreateTorus('wardenGroundRing', { diameter: 2.5, thickness: 0.085, tessellation: 36 }, scene);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.035;
+  ring.material = materials.goldRing;
+  ring.isPickable = false;
+  ring.parent = root;
+  ringMeshes.push(ring);
+
+  // A wider, fainter halo sells the ring at quality 0 without any glow layer.
+  const halo = CreateTorus('wardenGroundHalo', { diameter: 2.9, thickness: 0.05, tessellation: 36 }, scene);
+  halo.rotation.x = Math.PI / 2;
+  halo.position.y = 0.02;
+  halo.material = materials.goldRing;
+  halo.isPickable = false;
+  halo.parent = root;
+  ringMeshes.push(halo);
 
   // --------------------------------------------------------------- animation
   let stride = 0;
@@ -140,6 +174,7 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
 
   return {
     root,
+    groundRing: ring,
     position: root.position,
     facing: 0,
     speed: 0,
@@ -151,6 +186,11 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
       const walkBob = Math.sin(stride * 2) * 0.055 * speed;
       const idleBob = Math.sin(timeSeconds * 1.9) * 0.018;
       root.position.y = walkBob + idleBob;
+      // Counter the parent bob so the ring stays glued to the floor.
+      ring.position.y = 0.035 - root.position.y;
+      halo.position.y = 0.02 - root.position.y;
+      const ringPulse = 1 + Math.sin(timeSeconds * 2.2) * 0.025;
+      ring.scaling.set(ringPulse, ringPulse, 1);
 
       // Lean into the movement direction, springy so it feels alive.
       const targetLean = speed * 0.16;
@@ -181,6 +221,7 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
       root.position.z = z;
     },
     dispose(): void {
+      for (const mesh of ringMeshes) mesh.dispose();
       for (const mesh of meshes) mesh.dispose();
       eyeMaterial.dispose();
       cloakPivot.dispose();

@@ -13,6 +13,7 @@
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js';
 import { PointLight } from '@babylonjs/core/Lights/pointLight.js';
+import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator.js';
 import { ThinGlowLayer } from '@babylonjs/core/Layers/thinGlowLayer.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
@@ -26,6 +27,8 @@ export interface LightingRig {
   readonly key: DirectionalLight;
   readonly pointLights: readonly PointLight[];
   readonly glow: ThinGlowLayer;
+  /** Present only when the tier enables shadows (quality 3). */
+  readonly shadows: ShadowGenerator | null;
   applyQuality(descriptor: QualityDescriptor): void;
   /** Keeps the three point lights on the torches nearest to the warden. */
   updatePointLightFocus(x: number, z: number): void;
@@ -61,6 +64,19 @@ export function createLighting(scene: Scene, descriptor: QualityDescriptor): Lig
     pointLights.push(light);
   }
 
+  // ---- shadows (quality 3 only) ------------------------------------------
+  // A soft directional shadow under the warden. Bias/normalBias are tuned for an
+  // ORTHOGRAPHIC camera: ortho has no perspective divide, so the default bias
+  // over-shifts and produces acne / peter-panning. These values stayed clean
+  // against the flat plaza with no self-shadow banding.
+  const shadowGenerator = new ShadowGenerator(1024, key);
+  shadowGenerator.usePercentageCloserFiltering = true;
+  shadowGenerator.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
+  shadowGenerator.bias = 0.004;
+  shadowGenerator.normalBias = 0.035;
+  shadowGenerator.darkness = 0.42;
+  shadowGenerator.transparencyShadow = false;
+
   // ---- glow ---------------------------------------------------------------
   // ThinGlowLayer: same look, no EffectLayer post-process pipeline (saves ~25 kB).
   const glow = new ThinGlowLayer('glow', scene);
@@ -79,6 +95,11 @@ export function createLighting(scene: Scene, descriptor: QualityDescriptor): Lig
     key.intensity = next.level === 0 ? 0.9 : next.level === 1 ? 0.98 : 1.05;
 
     glow.intensity = next.level >= 3 ? 0.72 : next.level >= 2 ? 0.58 : 0;
+
+    // Shadows only exist on the top tier; below that the flat fog + vertex baking
+    // carries the depth (docs/03 §5 table). Disabling the light's shadow generator
+    // skips the shadow-map pass entirely rather than rendering an empty map.
+    key.shadowEnabled = next.shadows;
 
     const lightsAllowed = next.glow ? MAX_POINT_LIGHTS : next.level >= 1 ? 2 : 1;
     for (let i = 0; i < pointLights.length; i += 1) {
@@ -101,6 +122,7 @@ export function createLighting(scene: Scene, descriptor: QualityDescriptor): Lig
     key,
     pointLights,
     glow,
+    shadows: shadowGenerator,
     applyQuality(next: QualityDescriptor): void {
       applyQuality(next);
     },
@@ -122,6 +144,7 @@ export function createLighting(scene: Scene, descriptor: QualityDescriptor): Lig
       void current;
     },
     dispose(): void {
+      shadowGenerator.dispose();
       glow.dispose();
       for (const light of pointLights) light.dispose();
       key.dispose();

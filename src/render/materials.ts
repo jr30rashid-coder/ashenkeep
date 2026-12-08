@@ -1,15 +1,14 @@
 /**
  * Shared material factory.
  *
- * Every material is created once, frozen, and reused. The toon ramp texture is
- * applied as a gradient map so a single mesh reads as three hard light steps
- * (docs/02 §17) while the baked vertex colours carry the fake rim.
+ * Every material is created once, frozen, and reused. No material samples a ramp
+ * texture: the 3-step toon ramp lives in the vertex colours (vertex-colors.ts),
+ * which avoids per-tile UV stretching and keeps quality 0 identical to quality 3.
  *
- * Deliberately NOT used: GlowLayer emitters rely on `emissiveColor`, so the same
- * material can be a glow source at quality 2-3 and a plain lit surface at 0-1.
+ * Emissive materials double as glow sources: the ThinGlowLayer picks up
+ * `emissiveColor`, so the same material reads as a lit surface at quality 0-1.
  */
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
-import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import type { ProceduralTextures } from './textures.js';
@@ -19,8 +18,16 @@ export interface MaterialSet {
   readonly stone: StandardMaterial;
   /** Emissive ember material (torch flames, runes, blade). */
   readonly ember: StandardMaterial;
-  /** Corrupted violet (build-site runes at rest, future enemies). */
+  /** Corrupted violet (future enemies, hazard markers). */
   readonly corruption: StandardMaterial;
+  /** Rune glow: hollow cyan-violet ring around a build site. */
+  readonly rune: StandardMaterial;
+  /** Flame shell: orange, semi-transparent, additive so it stays bright at tier 0. */
+  readonly flameShell: StandardMaterial;
+  /** Flame core: near-white ember, fully emissive. */
+  readonly flameCore: StandardMaterial;
+  /** Additive gold ring under the warden (docs/02 §2 ally marker). */
+  readonly goldRing: StandardMaterial;
   /** Additive unlit material for light pools and shock rings. */
   readonly additiveGlow: StandardMaterial;
   /** Toon-ramped warden cloth (kept separate so it can be tinted later). */
@@ -41,13 +48,8 @@ export function createMaterials(scene: Scene, options: MaterialOptions): Materia
   stone.specularPower = 32;
   stone.ambientColor = new Color3(0.42, 0.36, 0.55);
   stone.emissiveColor = new Color3(0.035, 0.03, 0.05);
-  // Vertex colours carry the baked fake-rim gradient. Babylon enables the colour
-  // buffer automatically when a mesh has one; `StandardMaterial` needs no flag.
-  if (options.quality >= 2) {
-    stone.diffuseTexture = options.textures.toonRamp;
-    options.textures.toonRamp.wrapU = Texture.CLAMP_ADDRESSMODE;
-    options.textures.toonRamp.wrapV = Texture.CLAMP_ADDRESSMODE;
-  }
+  // Vertex colours carry the baked fake-rim gradient and the 3-step ramp.
+  // Babylon enables the colour buffer automatically when a mesh has one.
 
   const ember = new StandardMaterial('mat.ember', scene);
   ember.diffuseColor = new Color3(0.9, 0.4, 0.15);
@@ -61,6 +63,37 @@ export function createMaterials(scene: Scene, options: MaterialOptions): Materia
   corruption.specularColor = Color3.Black();
   corruption.disableLighting = true;
   corruption.alpha = 0.95;
+
+  const rune = new StandardMaterial('mat.rune', scene);
+  rune.diffuseColor = new Color3(0.35, 0.75, 0.9);
+  rune.emissiveColor = new Color3(0.45, 0.85, 1);
+  rune.specularColor = Color3.Black();
+  rune.disableLighting = true;
+  rune.alpha = 0.9;
+
+  const flameShell = new StandardMaterial('mat.flameShell', scene);
+  flameShell.diffuseColor = Color3.Black();
+  flameShell.emissiveColor = new Color3(1, 0.416, 0.122); // #FF6A1F
+  flameShell.specularColor = Color3.Black();
+  flameShell.disableLighting = true;
+  flameShell.alpha = 0.72;
+  flameShell.backFaceCulling = false;
+
+  const flameCore = new StandardMaterial('mat.flameCore', scene);
+  flameCore.diffuseColor = Color3.Black();
+  flameCore.emissiveColor = new Color3(1, 0.824, 0.478); // #FFD27A
+  flameCore.specularColor = Color3.Black();
+  flameCore.disableLighting = true;
+
+  const goldRing = new StandardMaterial('mat.goldRing', scene);
+  goldRing.diffuseColor = Color3.Black();
+  goldRing.emissiveColor = new Color3(0.91, 0.76, 0.44); // #E8C170
+  goldRing.specularColor = Color3.Black();
+  goldRing.disableLighting = true;
+  goldRing.alpha = 0.55;
+  goldRing.alphaMode = 2; // Engine.ALPHA_ADD
+  goldRing.disableDepthWrite = true;
+  goldRing.backFaceCulling = false;
 
   const additiveGlow = new StandardMaterial('mat.additiveGlow', scene);
   additiveGlow.diffuseTexture = options.textures.radialGlow;
@@ -78,25 +111,42 @@ export function createMaterials(scene: Scene, options: MaterialOptions): Materia
   warden.specularColor = new Color3(0.12, 0.1, 0.16);
   warden.ambientColor = new Color3(0.5, 0.44, 0.66);
   warden.emissiveColor = new Color3(0.05, 0.035, 0.06);
-  if (options.quality >= 2) warden.diffuseTexture = options.textures.toonRamp;
 
   const set: MaterialSet = {
     stone,
     ember,
     corruption,
+    rune,
+    flameShell,
+    flameCore,
+    goldRing,
     additiveGlow,
     warden,
     dispose(): void {
       stone.dispose();
       ember.dispose();
       corruption.dispose();
+      rune.dispose();
+      flameShell.dispose();
+      flameCore.dispose();
+      goldRing.dispose();
       additiveGlow.dispose();
       warden.dispose();
     },
   };
 
   // Freeze immediately: nothing mutates these materials at runtime.
-  for (const material of [stone, ember, corruption, additiveGlow, warden]) {
+  for (const material of [
+    stone,
+    ember,
+    corruption,
+    rune,
+    flameShell,
+    flameCore,
+    goldRing,
+    additiveGlow,
+    warden,
+  ]) {
     material.freeze();
   }
   return set;

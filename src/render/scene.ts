@@ -87,6 +87,16 @@ export function createSceneBundle(options: SceneOptions): SceneBundle {
 
   const stress = options.stress ? createStressSwarm(scene, materials, options.stressCount) : null;
 
+  // Only the warden and the stress swarm cast shadows: the static plaza is merged
+  // and frozen, so adding it as a caster would cost a full extra shadow pass.
+  if (lighting.shadows) {
+    const generator = lighting.shadows;
+    for (const child of warden.root.getChildMeshes()) {
+      if (child.name.startsWith('wardenGround')) continue; // rings must not cast
+      generator.addShadowCaster(child, false);
+    }
+  }
+
   let descriptor: QualityDescriptor = qualityDescriptor(options.quality);
 
   return {
@@ -102,14 +112,10 @@ export function createSceneBundle(options: SceneOptions): SceneBundle {
     applyQuality(level: QualityLevel): void {
       descriptor = qualityDescriptor(level);
       lighting.applyQuality(descriptor);
-      // The toon ramp is the cheapest thing to shed at the lowest tiers.
-      if (descriptor.level >= 2) {
-        materials.stone.diffuseTexture = textures.toonRamp;
-        materials.warden.diffuseTexture = textures.toonRamp;
-      } else {
-        materials.stone.diffuseTexture = null;
-        materials.warden.diffuseTexture = null;
-      }
+      // Shadows are the only tier-dependent cost left; the toon ramp is baked into
+      // vertex colours and therefore identical at every tier.
+      const shadowMap = lighting.shadows?.getShadowMap();
+      if (shadowMap) shadowMap.refreshRate = descriptor.shadows ? 1 : 0;
     },
     stats(): { meshes: number; materials: number; textures: number; drawCalls: number } {
       return {

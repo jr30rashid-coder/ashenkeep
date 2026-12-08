@@ -1,15 +1,17 @@
 /**
- * Fake baked lighting via vertex colours (docs/02 §2 rule 4).
+ * Fake baked lighting via vertex colours (docs/02 §2 rule 4) and the 3-step toon
+ * ramp of docs/02 §17.
  *
- * The visual identity must survive with GlowLayer, shadows and post-FX switched off
- * on weak phones. We therefore bake two cheap gradients into every static mesh:
+ * The visual identity must survive with glow, shadows and post-FX switched off on
+ * weak phones. Every static mesh therefore gets:
  *
- *  - top-down gradient: upward-facing roofs are lighter, undersides darker;
- *  - rim gradient: vertices facing away from the camera get lifted slightly so the
- *    silhouette stays readable against the dark floor.
+ *  - a top-down gradient (upper faces lit, undersides dark);
+ *  - a rim lift on faces pointing away from the camera, so silhouettes separate
+ *    from the dark floor;
+ *  - **toon quantisation**: the computed luminance is snapped to three bands.
  *
- * The result is also multiplied against the toon ramp material, so quality 0 and
- * quality 3 share one silhouette.
+ * Quantising at bake time (instead of sampling a 4x1 ramp texture) removes the
+ * diagonal banding that per-primitive UVs produced, and it costs nothing per frame.
  */
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js';
@@ -33,6 +35,28 @@ export interface FakeRimOptions {
   readonly originY?: number;
   /** Height of the mesh for gradient normalisation. */
   readonly height?: number;
+  /** Snap luminance to the three toon bands (default true). */
+  readonly toon?: boolean;
+}
+
+/** The three hard steps of the toon ramp (docs/02 §17): shadow, mid, light. */
+export const TOON_STEPS = [0.46, 0.74, 1] as const;
+
+/**
+ * Snaps a luminance value to the nearest toon step. Exported because the quality
+ * tests assert the three bands stay distinguishable at every tier.
+ */
+export function quantiseToToonStep(luminance: number): number {
+  let best: number = TOON_STEPS[0];
+  let bestDelta = Infinity;
+  for (const step of TOON_STEPS) {
+    const delta = Math.abs(step - luminance);
+    if (delta < bestDelta) {
+      bestDelta = delta;
+      best = step;
+    }
+  }
+  return best;
 }
 
 const DEFAULT_CAMERA_DIR = { x: -0.577, y: -0.577, z: -0.577 };
@@ -84,7 +108,8 @@ export function applyFakeRimLighting(mesh: Mesh, options: FakeRimOptions): void 
 
     // Warm the top faces, cool the flanks, that is the whole "glow without bloom" trick.
     const up = Math.max(0, ny);
-    const lit = 0.62 + 0.38 * heightRatio + 0.35 * up * heightRatio;
+    const rawLit = 0.46 + 0.34 * heightRatio + 0.3 * up * heightRatio;
+    const lit = options.toon === false ? rawLit : quantiseToToonStep(Math.min(1, rawLit));
 
     const tinted = Color3.Lerp(base, top, heightRatio * 0.85);
     let r = tinted.r * lit * (1 - depth * 0.25 * (1 - heightRatio));
@@ -92,16 +117,18 @@ export function applyFakeRimLighting(mesh: Mesh, options: FakeRimOptions): void 
     let b = tinted.b * lit * (1 - depth * 0.25 * (1 - heightRatio));
 
     // Rim: push toward a cold violet so silhouettes separate from the floor.
-    r += PALETTE.corruption.r * rim * 0.6;
-    g += PALETTE.corruption.g * rim * 0.6;
-    b += PALETTE.corruption.b * rim * 0.6;
+    // The rim is NOT quantised: it is the anti-banding contrast that keeps the
+    // silhouette readable at quality 0.
+    r += PALETTE.corruption.r * rim * 0.85;
+    g += PALETTE.corruption.g * rim * 0.85;
+    b += PALETTE.corruption.b * rim * 0.85;
 
     // Crest: the very top edge catches ember light.
     if (crest) {
       const crestWeight = Math.max(0, heightRatio - 0.82) / 0.18;
-      r += crest.r * crestWeight * 0.55;
-      g += crest.g * crestWeight * 0.55;
-      b += crest.b * crestWeight * 0.55;
+      r += crest.r * crestWeight * 0.8;
+      g += crest.g * crestWeight * 0.8;
+      b += crest.b * crestWeight * 0.8;
     }
 
     colors[i * 4] = Math.min(1, r);

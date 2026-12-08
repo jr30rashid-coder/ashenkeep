@@ -79,14 +79,40 @@ describe('render smoke (NullEngine)', () => {
     const built = bundle;
     // The plaza tiles are merged: one floor mesh, not a thousand.
     expect(built.arena.floor.getTotalVertices()).toBeGreaterThan(100);
-    // Arena + props + warden + stress template, kept well under the draw-call budget.
-    expect(built.stats().meshes).toBeLessThan(40);
+    // Arena + props + warden + stress template. Twelve individually animatable
+    // rune rings are the only intentional per-site meshes; everything else merged.
+    expect(built.stats().meshes).toBeLessThan(80);
     expect(built.stats().materials).toBeLessThanOrEqual(10);
   });
 
-  it('keeps the six build runes and the keep flame alive', () => {
-    expect(bundle!.arena.buildRunes).toHaveLength(6);
+  it('keeps one independently animatable rune ring per build site', () => {
+    // Two rings per site (outer rune + inner core), never a single merged blob.
+    expect(bundle!.arena.buildRunes).toHaveLength(12);
+    const siteIds = new Set(
+      bundle!.arena.buildRunes
+        .map((mesh) => (mesh.metadata as { siteId?: unknown } | null | undefined)?.siteId)
+        .filter((id): id is string => typeof id === 'string'),
+    );
+    expect(siteIds.size).toBe(6);
     expect(bundle!.arena.keepFlame).toBeTruthy();
+  });
+
+  it('gives the warden a gold ground ring that stays on the floor', () => {
+    const warden = bundle!.warden;
+    warden.setPosition(3, -2);
+    warden.speed = 1;
+    for (let i = 0; i < 30; i += 1) warden.update(1 / 60, i / 60);
+    // The ring counter-translates the walk bob so it never floats.
+    const worldRingY = warden.groundRing.position.y + warden.root.position.y;
+    expect(Math.abs(worldRingY)).toBeLessThan(0.06);
+  });
+
+  it('bakes toon-quantised colour into the single flat floor mesh', () => {
+    const floor = bundle!.arena.floor;
+    const colors = floor.getVerticesData('color');
+    expect(colors).toBeTruthy();
+    // A single ground mesh, not hundreds of tiles.
+    expect(bundle!.scene.meshes.filter((mesh) => mesh.name === 'arena.floor')).toHaveLength(1);
   });
 
   it('animates without throwing and writes finite transforms', () => {

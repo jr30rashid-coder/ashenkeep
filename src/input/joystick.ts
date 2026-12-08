@@ -75,9 +75,9 @@ export function createJoystick(options: JoystickOptions): Joystick {
 
   const isInActivationArea = (clientX: number): boolean => {
     const width = window.innerWidth;
-    // RTL layouts mirror the stick to the right third.
-    const rtl = document.documentElement.dir === 'rtl';
-    return rtl ? clientX >= width * (1 - activationArea) : clientX <= width * activationArea;
+    // docs/02 §12 fixes the stick to the LEFT third in every language. It must not
+    // mirror in RTL, otherwise it would land under the skill buttons.
+    return clientX <= width * activationArea;
   };
 
   const surface = options.container;

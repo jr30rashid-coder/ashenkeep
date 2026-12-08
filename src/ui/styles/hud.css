@@ -44,12 +44,23 @@
 
 .p1-hud__actions {
   position: absolute;
-  inset-block-end: calc(18px + env(safe-area-inset-bottom));
-  inset-inline-end: calc(18px + env(safe-area-inset-right));
+  /*
+    FIXTURE: physical right/bottom, NOT inset-inline-end.
+    Logical properties mirror in RTL, which moved the skill buttons onto the
+    floating stick in Arabic. Skill buttons are thumb-anchored hardware: they stay
+    bottom-right in both languages, while the stick stays in the left third.
+  */
+  right: calc(18px + env(safe-area-inset-right));
+  left: auto;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  top: auto;
+  direction: ltr;
   display: flex;
   align-items: flex-end;
   gap: 14px;
   pointer-events: auto;
+  /* Never let a stray RTL rule flip the cluster. */
+  transform: none;
 }
 
 .p1-hud__button {
@@ -89,8 +100,9 @@
 
 .p1-hud__bar {
   position: absolute;
-  inset-block-start: calc(10px + env(safe-area-inset-top));
-  inset-inline-end: calc(10px + env(safe-area-inset-right));
+  top: calc(10px + env(safe-area-inset-top));
+  left: auto;
+  right: calc(10px + env(safe-area-inset-right));
   display: flex;
   gap: 8px;
   pointer-events: none;
@@ -126,10 +138,23 @@
 
   .p1-hud__actions {
     gap: 10px;
-    inset-block-end: calc(10px + env(safe-area-inset-bottom));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    right: calc(10px + env(safe-area-inset-right));
   }
 }
 
+/*
+  RTL: the skill cluster keeps its physical bottom-right anchor; only the *stick*
+  is mirrored, and the joystick already decides its activation third in JS.
+*/
 body[data-direction='rtl'] .p1-hud__actions {
-  inset-inline-end: calc(18px + env(safe-area-inset-right));
+  right: calc(18px + env(safe-area-inset-right));
+  left: auto;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  top: auto;
+}
+
+body[data-direction='rtl'] .p1-hud__bar {
+  right: calc(10px + env(safe-area-inset-right));
+  left: auto;
 }
