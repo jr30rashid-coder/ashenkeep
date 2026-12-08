@@ -167,7 +167,20 @@ export function updateProjectiles(
   let impacts = 0;
 
   projectiles.forEachActive((projectile) => {
-    projectile.timeLeft -= dt;
+    projectile.timeLeft = Math.max(0, projectile.timeLeft - dt);
+
+    // Move the body along its flight path EVERY step. The impact was already decided at
+    // launch (a bolt tracks a point, a shell lands where it was predicted to), so this
+    // is pure presentation maths — but it must live in the sim, because the renderer
+    // only ever reads `x/y/z`. Without it a projectile teleports from the tower to the
+    // target on the frame it resolves, which reads as "the mortar fires blanks".
+    const progress = projectile.totalTime > 0 ? 1 - projectile.timeLeft / projectile.totalTime : 1;
+    projectile.x = projectile.startX + (projectile.targetX - projectile.startX) * progress;
+    projectile.z = projectile.startZ + (projectile.targetZ - projectile.startZ) * progress;
+    // A lobbed shell arcs; a bolt flies flat.
+    projectile.y =
+      projectile.startY + (projectile.lobbed ? Math.sin(progress * Math.PI) * projectile.arcHeight : 0);
+
     if (projectile.timeLeft > 0) return;
 
     const hits: ProjectileHit[] = [];
@@ -248,6 +261,9 @@ export function launchProjectile(
   projectile.x = tower.x;
   projectile.y = body.pivotHeight;
   projectile.z = tower.z;
+  projectile.startX = projectile.x;
+  projectile.startY = projectile.y;
+  projectile.startZ = projectile.z;
   projectile.targetX = landing.x;
   projectile.targetZ = landing.z;
   projectile.damage = tower.damage * tower.damageScale;

@@ -111,9 +111,13 @@ export function createEnemySwarm(options: EnemySwarmOptions): EnemySwarm {
         bucket.count += 1;
 
         // Bob: the hound's is faster and shallower than the ghoul's shuffle.
+        // The Brute is a heavy walker: same gait shape as the Ghoul, half the loudness.
         const isHound = bucket.id === 'hound';
-        const bobRate = isHound ? 15 : 7.5;
-        const bobDepth = isHound ? 0.035 : 0.05;
+        const isBrute = bucket.id === 'brute';
+        // Gait: the Hound skitters fast and shallow, the Brute lumbers slow and heavy,
+        // the Ghoul sits between them.
+        const bobRate = isHound ? 15 : isBrute ? 4.5 : 7.5;
+        const bobDepth = isHound ? 0.035 : isBrute ? 0.075 : 0.05;
         const bob = Math.sin(timeSeconds * bobRate + index * 0.7) * bobDepth;
         const hover = hoverHeights.get(bucket.id) ?? 0.62;
 

@@ -177,12 +177,14 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
   const path = createPath();
   const events: SimBus = new EventBus<SimEvents>();
   const time = createTimeControl();
-  const waves = createWaveDirector();
+  const level = LEVEL1;
+  // The director reads the LEVEL's wave list, not the legacy P2 demo waves: this is what
+  // makes docs/02 §7 (Ghoul x10 + Brute x1 for wave 5) actually reach the arena.
+  const waves = createWaveDirector(level.waves, level.firstWaveDelaySeconds, level.prepSeconds);
   const snapshot = createEnemySnapshot(ENEMY_POOL_SIZE);
 
   const towers = new Pool<Tower>(createTower, BUILD_SITES.length);
   const projectiles = new Pool<Projectile>(createProjectile, 48);
-  const level = LEVEL1;
   const startGold = options.startGold ?? level.startGold;
   const economy = createEconomy(startGold);
   let selectedTowerDefId: string | null = null;

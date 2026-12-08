@@ -64,7 +64,13 @@ describe('P3 runtime (NullEngine)', () => {
     const { registerPhaseContent } = await import('../../src/data/content.js');
 
     registerPhaseContent();
-    const engine = new NullEngineCtor!({ renderWidth: 390, renderHeight: 844, textureSize: 256 });
+    const engine = new NullEngineCtor!({
+      renderWidth: 390,
+      renderHeight: 844,
+      textureSize: 256,
+      deterministicLockstep: false,
+      lockstepMaxSteps: 4,
+    });
     const scene = createSceneBundle({ engine, quality: 2, isMobile: true, stress: false });
     const simulation = createSimulation({ seed: 7 });
 
@@ -88,6 +94,11 @@ describe('P3 runtime (NullEngine)', () => {
     simulation.warden.x = 10.5;
     simulation.warden.z = 4;
     expect(simulation.tapSite('site-3', 'ballista').kind).toBe('built');
+    // A second tower of the OTHER kind, so the lobbed/splash + scorch path runs too.
+    simulation.economy.addGold(200);
+    simulation.warden.x = 6.5;
+    simulation.warden.z = -7;
+    expect(simulation.tapSite('site-2', 'ember-mortar').kind).toBe('built');
 
     // A tap on the ring opens the menu (the projection must land on the screen).
     const tapped = p3.tap(195, 460, 390, 844);
@@ -105,6 +116,8 @@ describe('P3 runtime (NullEngine)', () => {
     }
 
     expect(simulation.stats.kills).toBeGreaterThan(0);
+    // The mortar actually left ground marks through the event stream (docs/02 §17).
+    expect(scorchMarks).toBeGreaterThan(0);
     expect(scene.towers.slots.some((slot) => slot.root.isEnabled())).toBe(true);
 
     // Scorch decals expire after their documented lifetime.

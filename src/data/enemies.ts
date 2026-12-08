@@ -31,6 +31,15 @@ const BASE_PRIORITY = Object.freeze({
 export const ENEMY_BODY: Readonly<Record<string, EnemyBodyMetrics>> = Object.freeze({
   ghoul: { bodyRadius: 0.42, hoverHeight: 0.62, pathOffset: 0.4, attackRange: 2, attackDamagePerSecond: 8 },
   hound: { bodyRadius: 0.38, hoverHeight: 0.45, pathOffset: 0.4, attackRange: 3, attackDamagePerSecond: 6 },
+  // Brute (docs/02 §6): a big, slow wall of armour. The radius is what the swarm uses
+  // to keep bodies apart, so it is deliberately ~1.5x the Ghoul.
+  brute: {
+    bodyRadius: 0.72,
+    hoverHeight: 0.95,
+    pathOffset: 0.4,
+    attackRange: 2.2,
+    attackDamagePerSecond: 12,
+  },
 });
 
 /** docs/02 §6: hpMult(w) = 1 + 0.18·(w−1) + 0.01·(w−1)². */
@@ -64,5 +73,20 @@ export const ENEMY_DEFINITIONS: readonly EnemyDef[] = [
     towerDamageMultiplier: 1,
     targetPriority: BASE_PRIORITY,
     body: ENEMY_BODY['hound'],
+  },
+  {
+    // docs/02 §6: 400 hp, 1.4 u/s, 15 leak damage, flat armour 8, 25 gold.
+    // Wave 5 of docs/02 §7 is "Ghoul x10 + Brute x1", so the Brute is REQUIRED for P3's
+    // five playable waves to be the waves the document describes.
+    id: 'brute',
+    displayNameKey: 'enemy.brute',
+    maxHealth: 400,
+    speed: 1.4,
+    leakDamage: 15,
+    goldReward: 25,
+    armor: 8,
+    towerDamageMultiplier: 1,
+    targetPriority: BASE_PRIORITY,
+    body: ENEMY_BODY['brute'],
   },
 ];

@@ -36,6 +36,9 @@ export interface EnemyTemplate {
 export const ENEMY_TINTS: Readonly<Record<string, Color3>> = Object.freeze({
   ghoul: PALETTE.corruption.clone(),
   hound: Color3.FromHexString('#6E27A6'),
+  // The Brute is the darkest of the three: at 400 hp it must read as "the heavy one"
+  // from its colour alone, on top of its much larger silhouette.
+  brute: Color3.FromHexString('#4A1B70'),
 });
 
 export function buildEnemyTemplates(
@@ -43,7 +46,13 @@ export function buildEnemyTemplates(
   bodyMaterial: StandardMaterial,
   eyeMaterial: StandardMaterial,
 ): EnemyTemplate[] {
-  return [buildGhoul(scene, bodyMaterial, eyeMaterial), buildHound(scene, bodyMaterial, eyeMaterial)];
+  // Order matters: it must match the ENEMY_REGISTRY order, because the snapshot carries
+  // a type INDEX and the swarm buckets thin instances by it.
+  return [
+    buildGhoul(scene, bodyMaterial, eyeMaterial),
+    buildHound(scene, bodyMaterial, eyeMaterial),
+    buildBrute(scene, bodyMaterial, eyeMaterial),
+  ];
 }
 
 function mergeInto(
@@ -157,6 +166,70 @@ function buildHound(
     id: 'hound',
     body: mergeInto(parts, 'enemy.template.hound', bodyMaterial, true, ENEMY_TINTS['hound']),
     eyes: mergeInto(eyeParts, 'enemy.template.hound.eyes', eyeMaterial, false),
+    dispose(): void {
+      this.body.dispose();
+      this.eyes.dispose();
+    },
+  };
+}
+
+/**
+ * Brute (docs/02 §6): a tall boxy body with stone shoulder plates and two fists.
+ * Deliberately ~2x the Ghoul's height so it is unmistakable at 0.9u on a phone, and
+ * mostly box geometry so the silhouette stays crisp without extra tessellation.
+ */
+function buildBrute(
+  scene: Scene,
+  bodyMaterial: StandardMaterial,
+  eyeMaterial: StandardMaterial,
+): EnemyTemplate {
+  const parts: Mesh[] = [];
+
+  const torso = CreateBox('bruteTorso', { width: 0.95, height: 0.8, depth: 0.62 }, scene);
+  torso.position.y = 1.02;
+  parts.push(torso);
+
+  const hips = CreateBox('bruteHips', { width: 0.66, height: 0.36, depth: 0.5 }, scene);
+  hips.position.y = 0.5;
+  parts.push(hips);
+
+  const head = CreateBox('bruteHead', { width: 0.4, height: 0.36, depth: 0.4 }, scene);
+  head.position.set(0, 1.6, 0.06);
+  parts.push(head);
+
+  // Shoulder plates: the armour read, flat and wide.
+  for (const side of [-1, 1]) {
+    const plate = CreateBox('brutePlate', { width: 0.42, height: 0.12, depth: 0.62 }, scene);
+    plate.position.set(0.56 * side, 1.38, 0);
+    plate.rotation.z = side * 0.18;
+    parts.push(plate);
+
+    const fist = CreateBox('bruteFist', { width: 0.3, height: 0.3, depth: 0.3 }, scene);
+    fist.position.set(0.62 * side, 0.74, 0.18);
+    parts.push(fist);
+  }
+
+  for (const side of [-1, 1]) {
+    const leg = CreateBox('bruteLeg', { width: 0.26, height: 0.5, depth: 0.26 }, scene);
+    leg.position.set(0.24 * side, 0.25, 0);
+    parts.push(leg);
+  }
+
+  const eyeParts: Mesh[] = [];
+  for (const side of [-1, 1]) {
+    const eye = CreateBox('bruteEye', { width: 0.11, height: 0.055, depth: 0.045 }, scene);
+    eye.position.set(0.11 * side, 1.63, 0.27);
+    eyeParts.push(eye);
+  }
+  // A third, central eye slit marks it as an elite without needing a health-bar check.
+  const crown = CreateBox('bruteCrown', { width: 0.26, height: 0.05, depth: 0.045 }, scene);
+  crown.position.set(0, 1.72, 0.27);
+  eyeParts.push(crown);
+
+  return {
+    id: 'brute',
+    body: mergeInto(parts, 'enemy.template.brute', bodyMaterial, true, ENEMY_TINTS['brute']),
+    eyes: mergeInto(eyeParts, 'enemy.template.brute.eyes', eyeMaterial, false),
     dispose(): void {
       this.body.dispose();
       this.eyes.dispose();

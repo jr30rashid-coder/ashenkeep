@@ -145,6 +145,9 @@ async function boot(): Promise<void> {
   const combatHud = createCombatHud({
     i18n,
     onToggleSpeed: () => simulation.setSpeedUp(!simulation.stats.speedUp),
+    onRush: () => {
+      simulation.rushWave();
+    },
   });
   const damageOverlay = createDamageOverlay(appRoot);
   const sfx = createSfx();
@@ -316,7 +319,9 @@ async function boot(): Promise<void> {
         hudTick += 1;
         if (hudTick % 6 === 0) {
           const stats = simulation.stats;
-          combatHud.update(stats, simulation.waves.prepRemaining, p3.nextWaveLabel(stats));
+          // The match FSM owns the prep clock in P3; the director's copy is only a
+          // fallback for the P2-style self-driven mode.
+          combatHud.update(stats, stats.prepRemaining, p3.nextWaveLabel(stats));
         }
         void alpha;
       },

@@ -24,6 +24,8 @@ export interface CombatHudOptions {
   readonly container?: HTMLElement;
   /** Speed toggle handler (docs/02 §8: ×1.5 switch, HUD-owned in P3). */
   readonly onToggleSpeed?: (() => void) | undefined;
+  /** Rush handler: ends the prep early and pays seconds x 2 (docs/02 §8). */
+  readonly onRush?: (() => void) | undefined;
 }
 
 function makeBar(
@@ -76,9 +78,17 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
     event.stopPropagation();
     options.onToggleSpeed?.();
   });
+  const rushButton = document.createElement('button');
+  rushButton.type = 'button';
+  rushButton.className = 'combat-hud__rush';
+  rushButton.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    options.onRush?.();
+  });
   const nextWave = document.createElement('span');
   nextWave.className = 'combat-hud__next';
-  economy.append(goldChip, comboChip, speedButton, nextWave);
+  economy.append(goldChip, comboChip, speedButton, rushButton, nextWave);
 
   const info = document.createElement('div');
   info.className = 'combat-hud__info';
@@ -106,7 +116,7 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       const wardenRatio = stats.wardenDown ? 0 : Math.max(0, stats.wardenHealth / 120);
       const keepRatio = Math.max(0, Math.min(1, stats.keepHealth / 100));
       // ~10Hz is enough for a health bar and keeps text layout off the critical path.
-      const signature = `${Math.round(wardenRatio * 40)}:${Math.round(keepRatio * 40)}:${stats.wave}:${stats.wavePhase}:${Math.ceil(prepSeconds)}:${stats.kills}:${Math.round(stats.ultimateCharge * 20)}:${stats.wardenDown}:${Math.round(stats.gold)}:${stats.combo}:${stats.speedUp}:${nextWaveLabel}`;
+      const signature = `${stats.canRush}:${Math.floor(stats.prepRemaining)}:${Math.round(wardenRatio * 40)}:${Math.round(keepRatio * 40)}:${stats.wave}:${stats.wavePhase}:${Math.ceil(prepSeconds)}:${stats.kills}:${Math.round(stats.ultimateCharge * 20)}:${stats.wardenDown}:${Math.round(stats.gold)}:${stats.combo}:${stats.speedUp}:${nextWaveLabel}`;
       if (signature === lastSignature) return;
       lastSignature = signature;
 
@@ -145,6 +155,13 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
             : i18n.t('hud.combo', { count: stats.combo });
       } else {
         comboChip.hidden = true;
+      }
+      // Rush is only offered while it can actually pay (prep, and waves left to run).
+      rushButton.hidden = !stats.canRush;
+      if (stats.canRush) {
+        rushButton.textContent = i18n.t('hud.rush', {
+          gold: Math.floor(stats.prepRemaining) * 2,
+        });
       }
       speedButton.dataset['on'] = stats.speedUp ? 'true' : 'false';
       speedButton.setAttribute('aria-pressed', stats.speedUp ? 'true' : 'false');

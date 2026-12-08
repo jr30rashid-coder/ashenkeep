@@ -16,10 +16,14 @@ export interface Projectile {
   ownerId: number;
   /** Enemy this shell is aimed at; 0 for a shell that already lost its target. */
   targetId: number;
-  /** Launch position. */
+  /** Current position (interpolated every step from `start` to the impact point). */
   x: number;
   y: number;
   z: number;
+  /** Launch position, kept so the interpolation never accumulates float drift. */
+  startX: number;
+  startY: number;
+  startZ: number;
   /** Landing/impact position, fixed at launch so a lobbed shell always lands. */
   targetX: number;
   targetZ: number;
@@ -48,6 +52,9 @@ export function createProjectile(): Projectile {
     x: 0,
     y: 0,
     z: 0,
+    startX: 0,
+    startY: 0,
+    startZ: 0,
     targetX: 0,
     targetZ: 0,
     dirX: 0,

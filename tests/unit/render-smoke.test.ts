@@ -103,9 +103,10 @@ describe('render smoke (NullEngine)', () => {
 
   it('renders every enemy type as a thin-instance template (two draw calls each)', () => {
     // Body + eyes per type, independent of how many enemies are alive.
-    expect(bundle!.enemyTemplates).toHaveLength(2);
+    // Ghoul + Hound (P2) and Brute (P3; docs/02 §7 wave 5 needs it).
+    expect(bundle!.enemyTemplates).toHaveLength(3);
     const ids = bundle!.enemyTemplates.map((template) => template.id).sort();
-    expect(ids).toEqual(['ghoul', 'hound']);
+    expect(ids).toEqual(['brute', 'ghoul', 'hound']);
     for (const template of bundle!.enemyTemplates) {
       expect(template.body.thinInstanceCount).toBeGreaterThanOrEqual(0);
       expect(template.eyes.thinInstanceCount).toBeGreaterThanOrEqual(0);

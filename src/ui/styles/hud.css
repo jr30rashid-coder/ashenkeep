@@ -344,6 +344,24 @@ body[data-direction='rtl'] .p1-hud__bar {
   box-shadow: 0 0 12px rgb(255 106 31 / 55%);
 }
 
+.combat-hud__rush {
+  pointer-events: auto;
+  touch-action: manipulation;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--color-gold);
+  background: rgb(18 16 26 / 78%);
+  box-shadow: 0 0 0 1px rgb(232 193 112 / 40%) inset;
+}
+
+.combat-hud__rush[hidden] {
+  display: none;
+}
+
 .combat-hud__next {
   width: 100%;
   text-align: center;

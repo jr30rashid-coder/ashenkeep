@@ -231,11 +231,9 @@ function projectileView(projectile: Projectile): ProjectileView {
     z: projectile.z,
     // Presentation arc: the sim tracks the flat landing; the render layer draws the
     // lob so the mortar visibly clears the towers.
-    y:
-      projectile.lobbed && projectile.totalTime > 0
-        ? projectile.y +
-          Math.sin((1 - projectile.timeLeft / projectile.totalTime) * Math.PI) * projectile.arcHeight
-        : projectile.y,
+    // The sim already integrates the arc into `y` (it owns the flight path, so the
+    // renderer never has to re-derive it and the two can never disagree).
+    y: projectile.y,
     dirX: projectile.dirX,
     dirZ: projectile.dirZ,
     lobbed: projectile.lobbed,

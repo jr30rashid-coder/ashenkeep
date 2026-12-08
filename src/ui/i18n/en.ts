@@ -51,6 +51,7 @@ export const en = {
   'wave.4.modifier': 'Swarm',
   'enemy.ghoul': 'Ghoul',
   'enemy.hound': 'Hound',
+  'enemy.brute': 'Brute',
   'weapon.blade': 'Warden blade',
   'warden.lastWarden': 'The Last Warden',
   'build.title': 'Build',

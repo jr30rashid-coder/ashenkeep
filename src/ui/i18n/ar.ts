@@ -52,6 +52,7 @@ export const ar: Record<TranslationKey, string> = {
   'wave.4.modifier': 'سرب',
   'enemy.ghoul': 'غول',
   'enemy.hound': 'كلب الظلام',
+  'enemy.brute': 'الغشيم',
   'weapon.blade': 'نصل الحارس',
   'warden.lastWarden': 'آخر حارس',
   'build.title': 'البناء',
