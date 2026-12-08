@@ -129,13 +129,20 @@ test.describe('ASHENKEEP P1 boot', () => {
     await page.goto('/');
     await waitForBoot(page);
 
-    // Wave 1 starts 8 s after boot (docs/02 §7); give it the documented window.
+    // Wave 1 is armed 8 s after boot (docs/02 §7). The countdown does not run while the
+    // tab is hidden (the loop auto-pauses), and a headless runner can start slow, so this
+    // waits for the STATE the game promises (an armed wave / a live enemy) instead of
+    // asserting an exact clock moment.
+    await page.waitForFunction(() => (window.__ASHENKEEP__?.sim().wave ?? 0) >= 1, undefined, {
+      timeout: 45_000,
+    });
     await page.waitForFunction(() => (window.__ASHENKEEP__?.sim().activeEnemies ?? 0) > 0, undefined, {
       timeout: 25_000,
     });
 
     const start = await page.evaluate(() => window.__ASHENKEEP__?.sim());
     expect(start?.wave).toBeGreaterThanOrEqual(1);
+    expect(start?.activeEnemies).toBeGreaterThan(0);
 
     // The attack is automatic: standing still must still produce kills.
     await page.waitForFunction(() => (window.__ASHENKEEP__?.sim().kills ?? 0) > 0, undefined, {
