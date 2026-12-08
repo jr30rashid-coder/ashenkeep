@@ -166,7 +166,17 @@ test.describe('ASHENKEEP P1 boot', () => {
     await expect(speed).toBeVisible();
     const speedBox = await speed.boundingBox();
     expect(speedBox?.height ?? 0).toBeGreaterThanOrEqual(28);
-    await speed.click();
+    // The HUD strip is pointer-events:none (it would otherwise eat every tap on the
+    // arena), so the one interactive control opts back in. Without this the speed
+    // toggle is visible but dead — exactly what a real thumb would report.
+    const pointer = await speed.evaluate((element) => getComputedStyle(element).pointerEvents);
+    expect(pointer).toBe('auto');
+    // Click the real coordinates (not the element's DOM click) so hit-testing has to
+    // succeed: this is the same path a finger takes through the pointer-event chain.
+    await page.mouse.click(
+      (speedBox?.x ?? 0) + (speedBox?.width ?? 0) / 2,
+      (speedBox?.y ?? 0) + (speedBox?.height ?? 0) / 2,
+    );
     await expect(speed).toHaveAttribute('data-on', 'true');
 
     expect(pageErrors).toEqual([]);

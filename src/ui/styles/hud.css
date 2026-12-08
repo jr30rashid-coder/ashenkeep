@@ -322,6 +322,10 @@ body[data-direction='rtl'] .p1-hud__bar {
 }
 
 .combat-hud__speed {
+  /* The strip itself is pointer-events:none so it never eats a tap on the arena;
+     the one interactive control opts back in. */
+  pointer-events: auto;
+  touch-action: manipulation;
   min-height: 28px;
   min-width: 64px;
   padding: 4px 10px;
