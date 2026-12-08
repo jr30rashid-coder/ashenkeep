@@ -161,3 +161,60 @@ export function applyFlatVertexColor(mesh: Mesh, color: Color3, jitter = 0): voi
   }
   mesh.setVerticesData(VertexBuffer.ColorKind, colors, false, 4);
 }
+
+/**
+ * Bakes GREYSCALE toon shading (3 bands + a white rim) into a mesh.
+ *
+ * Used by the enemy templates: thin instances multiply this buffer by the
+ * per-instance colour (docs/03 §5 rule 2), so the shape carries the toon bands and
+ * the rim while still being tintable per instance. Baking the *tint* here would
+ * square it in the shader (`vColor *= instanceColor`), which is why this helper only
+ * ever writes grey.
+ */
+export function applyGreyscaleToonLighting(
+  mesh: Mesh,
+  options: { readonly rim?: number; readonly depth?: number } = {},
+): void {
+  const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
+  const normals = mesh.getVerticesData(VertexBuffer.NormalKind);
+  if (!positions) return;
+
+  const count = positions.length / 3;
+  const colors = new Float32Array(count * 4);
+  const rimStrength = options.rim ?? 0.45;
+  const depth = options.depth ?? 0.5;
+  const camera = DEFAULT_CAMERA_DIR;
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 1; i < positions.length; i += 3) {
+    const y = positions[i] ?? 0;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const span = Math.max(0.0001, maxY - minY);
+
+  for (let i = 0; i < count; i += 1) {
+    const p = i * 3;
+    const py = positions[p + 1] ?? 0;
+    const nx = normals ? (normals[p] ?? 0) : 0;
+    const ny = normals ? (normals[p + 1] ?? 1) : 1;
+    const nz = normals ? (normals[p + 2] ?? 0) : 0;
+
+    const heightRatio = Math.min(1, Math.max(0, (py - minY) / span));
+    const facing = nx * camera.x + ny * camera.y + nz * camera.z;
+    const rim = Math.max(0, -facing) * rimStrength;
+    const up = Math.max(0, ny);
+
+    const raw = 0.48 + 0.3 * heightRatio + 0.26 * up * heightRatio;
+    const band = quantiseToToonStep(Math.min(1, raw)) * (1 - depth * 0.22 * (1 - heightRatio));
+    const value = Math.min(1, band + rim * 0.55);
+
+    colors[i * 4] = value;
+    colors[i * 4 + 1] = value;
+    colors[i * 4 + 2] = value;
+    colors[i * 4 + 3] = 1;
+  }
+
+  mesh.setVerticesData(VertexBuffer.ColorKind, colors, false, 4);
+}

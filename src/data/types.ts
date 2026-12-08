@@ -35,8 +35,19 @@ export interface EntityHooks {
   readonly onTick?: (dt: number) => void;
 }
 
+/** Geometry hints for the procedural enemy mesh (docs/02 §2.1). */
+export interface EnemyBodyMetrics {
+  readonly bodyRadius: number;
+  readonly hoverHeight: number;
+  readonly pathOffset: number;
+  readonly attackRange: number;
+  readonly attackDamagePerSecond: number;
+}
+
 export interface EnemyDef extends Identifiable {
   readonly displayNameKey: string;
+  /** Presentation metrics shared with the renderer (radius, hover height, facing). */
+  readonly body?: EnemyBodyMetrics | undefined;
   readonly maxHealth: number;
   readonly speed: number;
   /** Damage dealt to the keep when it leaks through (docs/02 §6). */

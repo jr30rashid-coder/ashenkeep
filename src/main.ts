@@ -3,8 +3,9 @@
  *
  * Boot order (docs/02 §15): capabilities -> engine -> scene -> warm-up -> loop.
  *
- * P1 scope: the arena, the warden, the locked isometric camera, unified input,
- * adaptive quality and the debug overlay. No enemies, no combat, no towers.
+ * P2 scope: the fixed-step simulation owns the warden, the enemies, the automatic
+ * attack and the wave director; this file only bridges input -> sim -> scene.
+ * No towers, gold, boons or squire yet (P3/P4).
  */
 import './ui/styles/base.css';
 import './ui/styles/hud.css';
@@ -13,7 +14,13 @@ import { createErrorHandler } from './boot/error-handler.js';
 import { createLoadingScreen } from './boot/loading-screen.js';
 import { warmupShaders } from './boot/warmup.js';
 import { GameLoop, bindAutoPause } from './core/loop.js';
-import { clampToArena, WARDEN_SPAWN } from './data/arena.js';
+import { WARDEN_SPAWN } from './data/arena.js';
+import { createSimulation, type Simulation } from './sim/simulation.js';
+import { ENEMY_BODY } from './data/enemies.js';
+import { createSfx } from './audio/sfx.js';
+import { createDamageOverlay } from './render/vfx/damage-overlay.js';
+import { createCombatFeedback } from './render/combat-feedback.js';
+import { createCombatHud } from './ui/hud/combat-hud.js';
 import { createDebugOverlay, debugEnabled } from './debug/overlay.js';
 import { createInput } from './input/index.js';
 import { createEngineBundle } from './render/engine.js';
@@ -29,8 +36,9 @@ import { createWakeLock } from './ui/wake-lock.js';
 import { createI18n } from './ui/i18n/index.js';
 import { bindLocaleToDocument } from './ui/locale-binding.js';
 
-/** Warden speed for the P1 control proof (docs/02 §3: 5.5 u/s). */
-const WARDEN_SPEED = 5.5;
+/** Enemy cap per device (docs/02 §7: 60 phones / 120 desktop). */
+const MOBILE_ENEMY_CAP = 60;
+const DESKTOP_ENEMY_CAP = 120;
 
 async function boot(): Promise<void> {
   const errors = createErrorHandler();
@@ -126,8 +134,51 @@ async function boot(): Promise<void> {
   });
   hud.setTouchVisible(capabilities.touch);
 
+  // ----------------------------------------------------------- P2 sim + feedback
+  const combatHud = createCombatHud({ i18n });
+  const damageOverlay = createDamageOverlay(appRoot);
+  const sfx = createSfx();
+  sfx.setVolume(save.settings.soundVolume);
+
+  // Browsers only allow audio after a gesture: unlock on the first one, once.
+  const unlockAudio = (): void => {
+    sfx.unlock();
+    window.removeEventListener('pointerdown', unlockAudio);
+    window.removeEventListener('keydown', unlockAudio);
+  };
+  window.addEventListener('pointerdown', unlockAudio, { once: false });
+  window.addEventListener('keydown', unlockAudio, { once: false });
+
+  const simulation: Simulation = createSimulation({
+    seed: 0x5eed,
+    enemyCap: capabilities.isMobile ? MOBILE_ENEMY_CAP : DESKTOP_ENEMY_CAP,
+  });
+  const heights = new Map<string, number>();
+  for (const [id, body] of Object.entries(ENEMY_BODY)) heights.set(id, body.hoverHeight);
+  sceneBundle.enemies.setHoverHeights(heights);
+
+  const feedback = createCombatFeedback({
+    simulation,
+    sceneBundle,
+    damageNumbers: damageOverlay.numbers,
+    sfx,
+    reduceMotion: save.settings.reduceMotion,
+  });
+
+  const resizeOverlay = (): void => {
+    // Render width/height are already in backing-store pixels; the 2D layer works in
+    // CSS pixels and applies the DPR transform itself.
+    const scale = Math.max(1, engineBundle.engine.getHardwareScalingLevel());
+    damageOverlay.resize(
+      engineBundle.engine.getRenderWidth() / scale,
+      engineBundle.engine.getRenderHeight() / scale,
+      capabilities.devicePixelRatio,
+    );
+  };
+  resizeOverlay();
+
   input.onAction((action) => {
-    if (action === 'dash') sceneBundle.camera.shake(0.18, 0.16);
+    if (action === 'dash') simulation.requestDash();
     if (action === 'nova') sceneBundle.camera.shake(0.3, 0.3);
     if (action === 'pause') input.releaseAll();
   });
@@ -142,6 +193,7 @@ async function boot(): Promise<void> {
     sceneBundle.applyQuality(level);
     hud.setQualityLabel(qualityDescriptor(level).label);
     sceneBundle.resize(engineBundle.engine.getRenderWidth(), engineBundle.engine.getRenderHeight());
+    resizeOverlay();
   };
 
   overlay.onQualityRequested((level) => {
@@ -150,9 +202,9 @@ async function boot(): Promise<void> {
     console.info(`[quality] manual override -> ${level}`);
   });
 
-  // ------------------------------------------------------------- movement state
-  const wardenPosition = { x: WARDEN_SPAWN.x, z: WARDEN_SPAWN.z };
+  // ------------------------------------------------------------- simulation loop
   let timeSeconds = 0;
+  let hudTick = 0;
 
   const loop = new GameLoop({
     isMobile: capabilities.isMobile,
@@ -162,30 +214,40 @@ async function boot(): Promise<void> {
         timeSeconds += dt;
 
         const { state } = input;
-        if (state.moving) {
-          const next = clampToArena(
-            {
-              x: wardenPosition.x + state.move.x * WARDEN_SPEED * dt,
-              z: wardenPosition.z + state.move.z * WARDEN_SPEED * dt,
-            },
-            0.9,
-          );
-          wardenPosition.x = next.x;
-          wardenPosition.z = next.z;
-        }
+        simulation.step(dt, {
+          moveX: state.move.x,
+          moveZ: state.move.z,
+          speed: state.moving ? 1 : 0,
+          facing: state.facing,
+        });
+        feedback.update(dt);
 
-        sceneBundle.warden.setPosition(wardenPosition.x, wardenPosition.z);
-        sceneBundle.warden.facing = state.facing;
-        sceneBundle.warden.speed = state.speed;
+        const warden = simulation.warden;
+        sceneBundle.warden.setPosition(warden.x, warden.z);
+        sceneBundle.warden.facing = warden.facing;
+        sceneBundle.warden.speed = warden.speed;
         sceneBundle.warden.update(dt, timeSeconds);
 
         sceneBundle.arena.update(timeSeconds, sceneBundle.camera.camera.position);
         sceneBundle.stress?.update(timeSeconds);
+        sceneBundle.shards.update(dt);
+        sceneBundle.enemies.update(dt, timeSeconds, simulation.snapshot);
       },
       render: (alpha) => {
-        sceneBundle.camera.follow(1 / 60, wardenPosition);
-        sceneBundle.lighting.updatePointLightFocus(wardenPosition.x, wardenPosition.z);
+        const warden = simulation.warden;
+        sceneBundle.camera.follow(1 / 60, warden);
+        sceneBundle.lighting.updatePointLightFocus(warden.x, warden.z);
         sceneBundle.scene.render();
+        damageOverlay.render(1 / 60, {
+          width: 0,
+          height: 0,
+          halfHeight: sceneBundle.camera.camera.orthoTop ?? 9,
+          centerX: sceneBundle.camera.camera.target.x,
+          centerZ: sceneBundle.camera.camera.target.z,
+        });
+        // The HUD updates at ~10Hz; the sim runs at 60Hz.
+        hudTick += 1;
+        if (hudTick % 6 === 0) combatHud.update(simulation.stats, simulation.waves.prepRemaining);
         void alpha;
       },
       onFrameStats: (fps, cap) => {
@@ -204,9 +266,10 @@ async function boot(): Promise<void> {
 
         if (overlay.visible) {
           const stats = sceneBundle.stats();
+          const simStats = simulation.stats;
           overlay.update({
             fps,
-            enemies: 0,
+            enemies: simStats.activeEnemies,
             qualityLabel: `${qualityDescriptor(quality).label} (cap ${cap})`,
             meshes: stats.meshes,
             activeMeshes: sceneBundle.scene.getActiveMeshes().length,
@@ -237,11 +300,14 @@ async function boot(): Promise<void> {
     setTimeout(() => {
       engineBundle.resize();
       sceneBundle.resize(engineBundle.engine.getRenderWidth(), engineBundle.engine.getRenderHeight());
+      resizeOverlay();
     }, 220);
   });
 
   applyQuality(quality);
   loop.start();
+  // docs/02 §7: wave 1 starts automatically 8 s after entering the arena.
+  simulation.startWave();
   void wakeLock.request();
 
   loading.setProgress(1);
@@ -251,7 +317,7 @@ async function boot(): Promise<void> {
   Object.defineProperty(window, '__ASHENKEEP__', {
     value: Object.freeze({
       version: '0.0.0',
-      phase: 'P1',
+      phase: 'P2',
       save: loaded.status,
       platform: platform.capabilities.id,
       quality: qualityDescriptor(quality).level,
@@ -265,8 +331,12 @@ async function boot(): Promise<void> {
         t: (key: Parameters<typeof i18n.t>[0]) => i18n.t(key),
       },
       isMobile: capabilities.isMobile,
-      warden: () => ({ x: wardenPosition.x, z: wardenPosition.z }),
+      warden: () => ({ x: simulation.warden.x, z: simulation.warden.z }),
       setQuality: (level: QualityLevel) => applyQuality(level),
+      // P2 introspection for E2E and the debug overlay (read-only).
+      sim: () => ({ ...simulation.stats }),
+      dash: () => simulation.requestDash(),
+      damageNumbersActive: () => damageOverlay.numbers.activeCount,
     }),
     configurable: false,
     writable: false,
@@ -274,6 +344,10 @@ async function boot(): Promise<void> {
 
   window.addEventListener('pagehide', () => {
     localeBinding.dispose();
+    feedback.dispose();
+    damageOverlay.dispose();
+    combatHud.dispose();
+    sfx.dispose();
     unbindAutoPause();
     wakeLock.dispose();
     loop.stop();

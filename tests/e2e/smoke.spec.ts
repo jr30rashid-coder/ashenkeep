@@ -14,6 +14,17 @@ interface AshenkeepSurface {
   setQuality: (level: 0 | 1 | 2 | 3) => void;
   i18n: { setLocale: (locale: string) => void; locale: string };
   quality: number;
+  sim: () => {
+    wave: number;
+    wavePhase: string;
+    activeEnemies: number;
+    kills: number;
+    keepHealth: number;
+    wardenHealth: number;
+    ultimateCharge: number;
+  };
+  dash: () => boolean;
+  damageNumbersActive: () => number;
 }
 
 declare global {
@@ -48,7 +59,7 @@ test.describe('ASHENKEEP P1 boot', () => {
 
     await waitForBoot(page);
     const phase = await page.evaluate(() => window.__ASHENKEEP__?.phase);
-    expect(phase).toBe('P1');
+    expect(phase).toBe('P2');
 
     // The right-thumb controls exist and respect the tap target rule.
     const dash = page.locator('.p1-hud__button--dash');
@@ -102,6 +113,46 @@ test.describe('ASHENKEEP P1 boot', () => {
 
     await expect(page.locator('body')).toHaveAttribute('data-direction', 'ltr');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  });
+
+  test('runs the P2 combat loop: enemies spawn, the auto-attack kills, damage numbers draw', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await page.goto('/');
+    await waitForBoot(page);
+
+    // Wave 1 starts 8 s after boot (docs/02 §7); give it the documented window.
+    await page.waitForFunction(() => (window.__ASHENKEEP__?.sim().activeEnemies ?? 0) > 0, undefined, {
+      timeout: 25_000,
+    });
+
+    const start = await page.evaluate(() => window.__ASHENKEEP__?.sim());
+    expect(start?.wave).toBeGreaterThanOrEqual(1);
+
+    // The attack is automatic: standing still must still produce kills.
+    await page.waitForFunction(() => (window.__ASHENKEEP__?.sim().kills ?? 0) > 0, undefined, {
+      timeout: 40_000,
+    });
+    const afterKills = await page.evaluate(() => window.__ASHENKEEP__?.sim());
+    expect(afterKills?.kills ?? 0).toBeGreaterThan(0);
+
+    // The 2D damage layer is present and is a real canvas (docs/03 §5 rule 4).
+    const overlay = page.locator('canvas.damage-overlay');
+    await expect(overlay).toHaveCount(1);
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('dashes on demand and reports the dash back through the surface', async ({ page }) => {
+    await page.goto('/');
+    await waitForBoot(page);
+    const dashed = await page.evaluate(() => window.__ASHENKEEP__?.dash());
+    expect(dashed).toBe(true);
+    // The cooldown must immediately refuse a second dash.
+    const second = await page.evaluate(() => window.__ASHENKEEP__?.dash());
+    expect(second).toBe(false);
   });
 
   test('?debug reveals the overlay with the quality switch', async ({ page }) => {

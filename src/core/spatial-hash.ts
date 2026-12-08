@@ -61,6 +61,21 @@ export class SpatialHash<T extends Point2D> {
     return this.scratch;
   }
 
+  /**
+   * Returns the reused scratch array after clearing it. Lets the hot loop fill the
+   * grid WITHOUT materialising an array of live enemies each frame (zero GC).
+   */
+  beginRebuild(): T[] {
+    this.clear();
+    this.scratch.length = 0;
+    return this.scratch;
+  }
+
+  /** Number of items in the last query result (valid until the next query). */
+  get lastQueryCount(): number {
+    return this.scratch.length;
+  }
+
   get cellCount(): number {
     return this.cells.size;
   }

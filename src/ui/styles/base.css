@@ -279,3 +279,15 @@ body[data-direction='rtl'] .debug-overlay {
   direction: rtl;
   text-align: start;
 }
+
+/* ---------- Damage numbers (single 2D overlay, docs/03 §5 rule 4) ---------- */
+
+.damage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: block;
+  pointer-events: none;
+  /* The layer is purely decorative: keep it out of the accessibility tree. */
+  user-select: none;
+}

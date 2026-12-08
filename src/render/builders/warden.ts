@@ -28,12 +28,24 @@ export interface WardenVisual {
   /** Additive gold ring on the floor: allies get a gold ring, enemies a violet bar
    *  (docs/02 §2 "reading rule"), and it must be visible at quality 0. */
   readonly groundRing: Mesh;
+  /** Ring under the enemy currently targeted by the automatic attack. */
+  readonly targetRing: Mesh;
   /** World position (y = 0) — the sim owns this in P2; P1 moves it with input. */
   readonly position: Vector3;
   /** Facing angle in radians (0 = +Z, screen-down-ish on the isometric view). */
   facing: number;
   /** Normalized locomotion 0..1, used to blend idle sway into the walk cycle. */
   speed: number;
+  /** 0..1 progress of the current swing; 0 when idle (drives the blade arc). */
+  swing: number;
+  /** True while dashing: the body stretches forward (docs/02 §13). */
+  dashing: boolean;
+  /** True while down: the warden slumps and the eyes dim. */
+  down: boolean;
+  /** 0..1 red tint of the body after a hit (decays in the caller). */
+  hurt: number;
+  /** Set by the renderer when a target is in range: the ground ring brightens. */
+  targetRingVisible: boolean;
   /** Eyes / blade emissive material so a future hit-flash can pulse it. */
   readonly emissiveMaterial: StandardMaterial;
   update(dt: number, timeSeconds: number): void;
@@ -168,6 +180,22 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
   halo.parent = root;
   ringMeshes.push(halo);
 
+  // --------------------------------------------------- target ring (docs/02 §2)
+  // The enemy the warden is attacking gets a thinner, cooler ring so the ally ring
+  // (gold) and the target ring never read as the same thing.
+  const targetRing = CreateTorus(
+    'wardenTargetRing',
+    { diameter: 1.75, thickness: 0.05, tessellation: 28 },
+    scene,
+  );
+  targetRing.rotation.x = Math.PI / 2;
+  targetRing.position.y = 0.03;
+  targetRing.material = materials.ember;
+  targetRing.isPickable = false;
+  targetRing.isVisible = false;
+  targetRing.parent = root;
+  ringMeshes.push(targetRing);
+
   // --------------------------------------------------------------- animation
   let stride = 0;
   let lean = 0;
@@ -175,9 +203,15 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
   return {
     root,
     groundRing: ring,
+    targetRing,
     position: root.position,
     facing: 0,
     speed: 0,
+    swing: 0,
+    dashing: false,
+    down: false,
+    hurt: 0,
+    targetRingVisible: false,
     emissiveMaterial: eyeMaterial,
     update(dt: number, timeSeconds: number): void {
       const speed = this.speed;
@@ -185,7 +219,9 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
 
       const walkBob = Math.sin(stride * 2) * 0.055 * speed;
       const idleBob = Math.sin(timeSeconds * 1.9) * 0.018;
-      root.position.y = walkBob + idleBob;
+      // Down: the whole silhouette sinks into the floor instead of disappearing.
+      const downSink = this.down ? -0.42 : 0;
+      root.position.y = walkBob + idleBob + downSink;
       // Counter the parent bob so the ring stays glued to the floor.
       ring.position.y = 0.035 - root.position.y;
       halo.position.y = 0.02 - root.position.y;
@@ -204,16 +240,40 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
       cloak.rotation.z = Math.sin(timeSeconds * 1.5 + 0.7) * 0.05;
 
       // Shoulder counter-rotation gives the walk a readable cadence.
-      const swing = Math.sin(stride * 2) * 0.12 * speed;
-      shoulders[0]?.rotation.set(swing, 0, 0);
-      shoulders[1]?.rotation.set(-swing, 0, 0);
+      const shoulderSwing = Math.sin(stride * 2) * 0.12 * speed;
+      shoulders[0]?.rotation.set(shoulderSwing, 0, 0);
+      shoulders[1]?.rotation.set(-shoulderSwing, 0, 0);
 
       // Weapon: idle sway while standing, held steady while moving.
-      armPivot.rotation.x = -0.28 + Math.sin(stride * 2 + 0.4) * 0.09 * speed;
-      armPivot.rotation.z = -0.34 + Math.sin(timeSeconds * 1.3) * 0.035;
+      // A swing sweeps the blade through a 100° arc in 0.18s — same angle the
+      // simulation uses, so the hit you see is the hit you deal.
+      const swingPhase = Math.max(0, Math.min(1, this.swing));
+      const swingArc = Math.sin(swingPhase * Math.PI) * 1.75;
+      armPivot.rotation.x = -0.28 + Math.sin(stride * 2 + 0.4) * 0.09 * speed - swingArc * 0.55;
+      armPivot.rotation.z = -0.34 + Math.sin(timeSeconds * 1.3) * 0.035 + swingArc * 0.5;
+
+      // Dash: stretch along the facing and tilt forward (docs/02 §13 squash/stretch).
+      const dashStretch = this.dashing ? 1.18 : 1;
+      body.scaling.set(this.dashing ? 0.86 : 1, this.dashing ? 0.94 : 1, dashStretch);
+      cloak.scaling.set(this.dashing ? 0.9 : 1, this.dashing ? 0.88 : 1, this.dashing ? 1.22 : 1);
+
+      // Down / hurt: the eyes fade, the ring dims, the silhouette leans.
+      const hurtPulse = this.hurt > 0 ? 1 + this.hurt * 0.5 : 1;
+      ring.isVisible = !this.down;
+      halo.isVisible = this.down ? false : true;
+
+      // Target ring: shows on the enemy being hit, at floor level, so the player can
+      // read WHO the automatic attack chose (docs/02 §2).
+      targetRing.isVisible = this.targetRingVisible && !this.down;
+      if (targetRing.isVisible) {
+        const pulse = 1 + Math.sin(timeSeconds * 6) * 0.06;
+        targetRing.scaling.set(pulse, 1, pulse);
+      }
+      void hurtPulse;
 
       // Eyes breathe, never fully off (docs/02 §13: no flash faster than 3/s).
-      const glow = 0.86 + Math.sin(timeSeconds * 2.1) * 0.14;
+      // When down they collapse to a dying ember so the state is unmistakable.
+      const glow = this.down ? 0.22 : 0.86 + Math.sin(timeSeconds * 2.1) * 0.14;
       eyeMaterial.emissiveColor = PALETTE.emberCore.scale(glow);
     },
     setPosition(x: number, z: number): void {

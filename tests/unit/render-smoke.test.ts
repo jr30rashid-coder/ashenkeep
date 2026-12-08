@@ -82,7 +82,9 @@ describe('render smoke (NullEngine)', () => {
     // Arena + props + warden + stress template. Twelve individually animatable
     // rune rings are the only intentional per-site meshes; everything else merged.
     expect(built.stats().meshes).toBeLessThan(80);
-    expect(built.stats().materials).toBeLessThanOrEqual(10);
+    // 12 = the P1 set (9) + enemy body + enemy eyes (P2). Every material is frozen
+    // and shared, so this number only changes when a phase adds a real new look.
+    expect(built.stats().materials).toBeLessThanOrEqual(12);
   });
 
   it('keeps one independently animatable rune ring per build site', () => {
@@ -95,6 +97,19 @@ describe('render smoke (NullEngine)', () => {
     );
     expect(siteIds.size).toBe(6);
     expect(bundle!.arena.keepFlame).toBeTruthy();
+  });
+
+  it('renders every enemy type as a thin-instance template (two draw calls each)', () => {
+    // Body + eyes per type, independent of how many enemies are alive.
+    expect(bundle!.enemyTemplates).toHaveLength(2);
+    const ids = bundle!.enemyTemplates.map((template) => template.id).sort();
+    expect(ids).toEqual(['ghoul', 'hound']);
+    for (const template of bundle!.enemyTemplates) {
+      expect(template.body.thinInstanceCount).toBeGreaterThanOrEqual(0);
+      expect(template.eyes.thinInstanceCount).toBeGreaterThanOrEqual(0);
+      // Greyscale toon bake must exist or instance colour would render flat.
+      expect(template.body.getVerticesData('color')).toBeTruthy();
+    }
   });
 
   it('gives the warden a gold ground ring that stays on the floor', () => {
@@ -135,6 +150,40 @@ describe('render smoke (NullEngine)', () => {
       expect(() => bundle!.applyQuality(level)).not.toThrow();
     }
     expect(bundle!.stats().meshes).toBe(before);
+  });
+
+  it('drives the P2 render path (enemies, shards, damage numbers) without throwing', async () => {
+    const { createSimulation } = await import('../../src/sim/simulation.js');
+    const { createDamageNumbers } = await import('../../src/render/vfx/damage-numbers.js');
+    const sim = createSimulation({ seed: 21 });
+    sim.startWave();
+    const numbers = createDamageNumbers();
+
+    // 12 s of simulation: wave 1 spawns and the warden engages.
+    for (let i = 0; i < 12 * 60; i += 1) {
+      sim.step(1 / 60, { moveX: 0, moveZ: 0, speed: 0, facing: 0 });
+      bundle!.enemies.update(1 / 60, i / 60, sim.snapshot);
+      bundle!.shards.update(1 / 60);
+    }
+    expect(sim.stats.activeEnemies).toBeGreaterThan(0);
+
+    const burst = sim.stats.activeEnemies;
+    bundle!.shards.burst(0, 0, 10);
+    bundle!.shards.update(1 / 60);
+    expect(bundle!.shards.liveCount).toBeGreaterThan(0);
+    expect(burst).toBeGreaterThan(0);
+
+    numbers.spawn(0, 0, 14, false);
+    numbers.spawn(1, 1, 28, true);
+    expect(numbers.activeCount).toBe(2);
+    numbers.clear();
+    expect(numbers.activeCount).toBe(0);
+
+    // Quality tiers change the shard budget without rebuilding anything.
+    bundle!.applyQuality(0);
+    expect(bundle!.shards.density).toBeLessThanOrEqual(0.2);
+    bundle!.applyQuality(3);
+    expect(bundle!.shards.density).toBe(1);
   });
 
   it('disposes cleanly', () => {

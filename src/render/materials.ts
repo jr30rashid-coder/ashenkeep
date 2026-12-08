@@ -32,6 +32,13 @@ export interface MaterialSet {
   readonly additiveGlow: StandardMaterial;
   /** Toon-ramped warden cloth (kept separate so it can be tinted later). */
   readonly warden: StandardMaterial;
+  /**
+   * Enemy bodies: vertex colours are greyscale toon bands, the per-instance colour
+   * buffer supplies the corruption tint, hit flash and death dimming.
+   */
+  readonly enemyBody: StandardMaterial;
+  /** Enemy eyes: emissive danger red, never tinted, so the "reading rule" holds. */
+  readonly enemyEyes: StandardMaterial;
   readonly dispose: () => void;
 }
 
@@ -112,6 +119,19 @@ export function createMaterials(scene: Scene, options: MaterialOptions): Materia
   warden.ambientColor = new Color3(0.5, 0.44, 0.66);
   warden.emissiveColor = new Color3(0.05, 0.035, 0.06);
 
+  const enemyBody = new StandardMaterial('mat.enemyBody', scene);
+  // White diffuse so the greyscale vertex colours x instance colour land unmodified.
+  enemyBody.diffuseColor = new Color3(1, 1, 1);
+  enemyBody.specularColor = new Color3(0.08, 0.05, 0.12);
+  enemyBody.emissiveColor = new Color3(0.05, 0.015, 0.07);
+  enemyBody.ambientColor = new Color3(0.3, 0.2, 0.4);
+
+  const enemyEyes = new StandardMaterial('mat.enemyEyes', scene);
+  enemyEyes.diffuseColor = Color3.Black();
+  enemyEyes.emissiveColor = new Color3(1, 0.18, 0.39); // #FF2E63 danger
+  enemyEyes.specularColor = Color3.Black();
+  enemyEyes.disableLighting = true;
+
   const set: MaterialSet = {
     stone,
     ember,
@@ -122,6 +142,8 @@ export function createMaterials(scene: Scene, options: MaterialOptions): Materia
     goldRing,
     additiveGlow,
     warden,
+    enemyBody,
+    enemyEyes,
     dispose(): void {
       stone.dispose();
       ember.dispose();
@@ -132,6 +154,8 @@ export function createMaterials(scene: Scene, options: MaterialOptions): Materia
       goldRing.dispose();
       additiveGlow.dispose();
       warden.dispose();
+      enemyBody.dispose();
+      enemyEyes.dispose();
     },
   };
 
@@ -146,6 +170,8 @@ export function createMaterials(scene: Scene, options: MaterialOptions): Materia
     goldRing,
     additiveGlow,
     warden,
+    enemyBody,
+    enemyEyes,
   ]) {
     material.freeze();
   }

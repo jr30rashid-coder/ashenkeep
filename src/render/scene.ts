@@ -32,6 +32,10 @@ import { createIsoCamera, type IsoCamera } from './camera.js';
 import { createLighting, type LightingRig } from './lighting.js';
 import { qualityDescriptor, type QualityDescriptor } from './quality.js';
 import { createStressSwarm, type StressSwarm } from './instancing/stress-swarm.js';
+import { buildEnemyTemplates, type EnemyTemplate } from './builders/enemies.js';
+import { createEnemySwarm, type EnemySwarm } from './instancing/enemy-swarm.js';
+import { createShards, type Shards } from './vfx/shards.js';
+import { ENEMY_POOL_SIZE } from '../sim/simulation.js';
 import type { QualityLevel } from '../save/schema.js';
 
 export interface SceneBundle {
@@ -43,6 +47,11 @@ export interface SceneBundle {
   readonly materials: MaterialSet;
   readonly textures: ProceduralTextures;
   readonly stress: StressSwarm | null;
+  /** Thin-instanced enemy bodies + eyes (P2). */
+  readonly enemies: EnemySwarm;
+  readonly enemyTemplates: readonly EnemyTemplate[];
+  /** Ember shards on enemy death (P2). */
+  readonly shards: Shards;
   readonly floorMesh: Mesh;
   /** Switches visual tier without rebuilding meshes. */
   applyQuality(level: QualityLevel): void;
@@ -87,6 +96,16 @@ export function createSceneBundle(options: SceneOptions): SceneBundle {
 
   const stress = options.stress ? createStressSwarm(scene, materials, options.stressCount) : null;
 
+  // Enemies: two merged templates, thin-instanced (docs/03 §5 rule 2).
+  const enemyTemplates = buildEnemyTemplates(scene, materials.enemyBody, materials.enemyEyes);
+  const enemies = createEnemySwarm({
+    scene,
+    templates: enemyTemplates,
+    materials: { body: materials.enemyBody, eyes: materials.enemyEyes },
+    capacity: ENEMY_POOL_SIZE,
+  });
+  const shards = createShards(scene, materials.ember);
+
   // Only the warden and the stress swarm cast shadows: the static plaza is merged
   // and frozen, so adding it as a caster would cost a full extra shadow pass.
   if (lighting.shadows) {
@@ -108,10 +127,15 @@ export function createSceneBundle(options: SceneOptions): SceneBundle {
     materials,
     textures,
     stress,
+    enemies,
+    enemyTemplates,
+    shards,
     floorMesh: arena.floor,
     applyQuality(level: QualityLevel): void {
       descriptor = qualityDescriptor(level);
       lighting.applyQuality(descriptor);
+      // Particle budget scales with the tier (docs/03 §5 table).
+      shards.density = descriptor.particleMultiplier;
       // Shadows are the only tier-dependent cost left; the toon ramp is baked into
       // vertex colours and therefore identical at every tier.
       const shadowMap = lighting.shadows?.getShadowMap();
@@ -130,6 +154,9 @@ export function createSceneBundle(options: SceneOptions): SceneBundle {
       camera.resize(width, height);
     },
     dispose(): void {
+      shards.dispose();
+      enemies.dispose();
+      for (const template of enemyTemplates) template.dispose();
       stress?.dispose();
       warden.dispose();
       arena.dispose();

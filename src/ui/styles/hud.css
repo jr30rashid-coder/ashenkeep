@@ -158,3 +158,111 @@ body[data-direction='rtl'] .p1-hud__bar {
   right: calc(10px + env(safe-area-inset-right));
   left: auto;
 }
+
+/* ---------- P2 combat strip (top edge, away from both thumbs) ---------- */
+
+.combat-hud {
+  position: fixed;
+  inset-block-start: calc(10px + env(safe-area-inset-top));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  width: min(460px, calc(100vw - 32px));
+  pointer-events: none;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--color-text, #f3ebdd);
+}
+
+.combat-hud__bars {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+.combat-hud__bar {
+  display: grid;
+  grid-template-columns: 62px 1fr 38px;
+  align-items: center;
+  gap: 6px;
+}
+
+.combat-hud__label {
+  opacity: 0.72;
+  text-align: start;
+}
+
+.combat-hud__track {
+  position: relative;
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: rgb(18 16 26 / 72%);
+  box-shadow: 0 0 0 1px rgb(232 193 112 / 22%) inset;
+  overflow: hidden;
+}
+
+.combat-hud__fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffb347, #ffd27a);
+  transition: width 120ms linear;
+}
+
+.combat-hud__fill[data-danger='true'] {
+  background: linear-gradient(90deg, #ff2e63, #ff6a1f);
+}
+
+.combat-hud__value {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  opacity: 0.9;
+}
+
+.combat-hud__info {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.combat-hud__chip {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgb(18 16 26 / 68%);
+  box-shadow: 0 0 0 1px rgb(232 193 112 / 18%) inset;
+  white-space: nowrap;
+}
+
+.combat-hud__ultimate {
+  width: 132px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgb(18 16 26 / 72%);
+  box-shadow: 0 0 0 1px rgb(255 106 31 / 26%) inset;
+  overflow: hidden;
+}
+
+.combat-hud__ultimate-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #8b2fc9, #ff6a1f);
+  transition: width 160ms linear;
+}
+
+.combat-hud__ultimate[data-ready='true'] {
+  box-shadow:
+    0 0 0 1px rgb(255 210 122 / 80%) inset,
+    0 0 14px rgb(255 178 71 / 60%);
+}
+
+.combat-hud__ultimate[data-ready='true'] .combat-hud__ultimate-fill {
+  background: linear-gradient(90deg, #ffd27a, #ff6a1f);
+}
