@@ -60,6 +60,7 @@ export function quantiseToToonStep(luminance: number): number {
 }
 
 const DEFAULT_CAMERA_DIR = { x: -0.577, y: -0.577, z: -0.577 };
+const WHITE = Color3.White();
 
 /**
  * Writes a `color` vertex buffer on the mesh. Positions and normals are read once;
@@ -173,7 +174,7 @@ export function applyFlatVertexColor(mesh: Mesh, color: Color3, jitter = 0): voi
  */
 export function applyGreyscaleToonLighting(
   mesh: Mesh,
-  options: { readonly rim?: number; readonly depth?: number } = {},
+  options: { readonly rim?: number; readonly depth?: number; readonly tint?: Color3 | undefined } = {},
 ): void {
   const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
   const normals = mesh.getVerticesData(VertexBuffer.NormalKind);
@@ -183,6 +184,7 @@ export function applyGreyscaleToonLighting(
   const colors = new Float32Array(count * 4);
   const rimStrength = options.rim ?? 0.45;
   const depth = options.depth ?? 0.5;
+  const tint = options.tint ?? WHITE;
   const camera = DEFAULT_CAMERA_DIR;
 
   let minY = Infinity;
@@ -210,9 +212,12 @@ export function applyGreyscaleToonLighting(
     const band = quantiseToToonStep(Math.min(1, raw)) * (1 - depth * 0.22 * (1 - heightRatio));
     const value = Math.min(1, band + rim * 0.55);
 
-    colors[i * 4] = value;
-    colors[i * 4 + 1] = value;
-    colors[i * 4 + 2] = value;
+    // The tint is BAKED here on purpose. Instance colours only exist in the shader
+    // when the instanced-colour define is live; if a driver/warm-up path ever misses
+    // it, the enemy must still be the corruption violet rather than flat grey.
+    colors[i * 4] = value * tint.r;
+    colors[i * 4 + 1] = value * tint.g;
+    colors[i * 4 + 2] = value * tint.b;
     colors[i * 4 + 3] = 1;
   }
 

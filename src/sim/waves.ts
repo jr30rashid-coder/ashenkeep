@@ -30,6 +30,11 @@ export interface WaveDirector {
   /** Enemies still to be spawned in this wave. */
   readonly pendingSpawns: number;
   beginFirstWave(seconds?: number): void;
+  /**
+   * Arms an explicit wave index (1-based). P3 drives waves from the match FSM, so the
+   * director no longer decides WHEN a wave starts — only what it contains.
+   */
+  beginWave(index: number): void;
   update(dt: number, aliveEnemies: number, spawn: (request: SpawnRequest) => boolean): void;
   reset(): void;
 }
@@ -54,6 +59,7 @@ export function createWaveDirector(
   let prepRemaining = firstWaveDelay;
   let groups: GroupRuntime[] = [];
   let spawnCounter = 0;
+  let externallyDriven = false;
 
   const loadWave = (index: number): void => {
     const def = waves[index];
@@ -89,15 +95,27 @@ export function createWaveDirector(
       loadWave(0);
       phase = 'spawning';
     },
+    beginWave(index: number): void {
+      externallyDriven = true;
+      const safeIndex = Math.max(1, Math.min(waves.length, Math.floor(index)));
+      waveIndex = safeIndex;
+      loadWave(safeIndex - 1);
+      phase = 'spawning';
+      spawnCounter = 0;
+    },
     update(dt: number, aliveEnemies: number, spawn: (request: SpawnRequest) => boolean): void {
       if (!(dt > 0)) return;
 
       if (phase === 'prep') {
-        prepRemaining = Math.max(0, prepRemaining - dt);
-        if (prepRemaining === 0) {
-          waveIndex += 1;
-          loadWave(waveIndex - 1);
-          phase = 'spawning';
+        // The match FSM owns the prep clock in P3+; the director only keeps this path
+        // for the P2 walkthrough and for tests that drive it directly.
+        if (!externallyDriven) {
+          prepRemaining = Math.max(0, prepRemaining - dt);
+          if (prepRemaining === 0) {
+            waveIndex += 1;
+            loadWave(waveIndex - 1);
+            phase = 'spawning';
+          }
         }
         return;
       }
@@ -141,6 +159,7 @@ export function createWaveDirector(
       prepRemaining = firstWaveDelay;
       groups = [];
       spawnCounter = 0;
+      externallyDriven = false;
     },
   };
 

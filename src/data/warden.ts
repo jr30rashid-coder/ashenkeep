@@ -47,6 +47,9 @@ export const DASH: DashDef = Object.freeze({
   durationSeconds: 0.18,
 });
 
+/** docs/02 §3: Rekindle (build / sell / repair) works within 3u of the site. */
+export const INTERACT_REACH = 3;
+
 /** docs/02 §3: ultimate completes at roughly 25 normal kills. */
 export const ULTIMATE_KILLS_TO_CHARGE = 25;
 

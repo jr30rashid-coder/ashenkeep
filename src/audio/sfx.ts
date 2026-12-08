@@ -25,6 +25,9 @@ export type SfxId =
   | 'leak'
   | 'waveStart'
   | 'ultimateReady'
+  | 'build'
+  | 'sell'
+  | 'refuse'
   | 'ui';
 
 export interface Sfx {
@@ -64,6 +67,11 @@ const VOICES: Readonly<Record<SfxId, VoiceSpec>> = Object.freeze({
   waveStart: { type: 'triangle', fromHz: 130, toHz: 320, duration: 0.5, gain: 0.18, noise: 0.1 },
   ultimateReady: { type: 'triangle', fromHz: 320, toHz: 900, duration: 0.6, gain: 0.16, noise: 0.05 },
   ui: { type: 'sine', fromHz: 520, toHz: 520, duration: 0.06, gain: 0.1, noise: 0 },
+  // P3 economy cues: two rising notes for a build, one falling note for a sale, and a
+  // dry low thud for a refusal. All three are short enough to sit under combat.
+  build: { type: 'triangle', fromHz: 330, toHz: 520, duration: 0.16, gain: 0.16, noise: 0 },
+  sell: { type: 'triangle', fromHz: 440, toHz: 262, duration: 0.18, gain: 0.15, noise: 0 },
+  refuse: { type: 'square', fromHz: 150, toHz: 110, duration: 0.12, gain: 0.1, noise: 0.1 },
 });
 
 export function createSfx(): Sfx {

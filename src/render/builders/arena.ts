@@ -384,7 +384,9 @@ export function buildArena(scene: Scene, materials: MaterialSet): ArenaBundle {
       scene,
     );
     torus.position.set(site.position.x, 0.16, site.position.z);
-    torus.rotation.x = Math.PI / 2;
+    // CreateTorus already lies in the XZ plane; rotating it 90° stood the ring up
+    // on edge like an arch (the bug seen in the phone screenshots).
+    torus.rotation.x = 0;
     applyFakeRimLighting(torus, {
       base: PALETTE.stoneLight,
       topTint: PALETTE.stone,
@@ -400,7 +402,8 @@ export function buildArena(scene: Scene, materials: MaterialSet): ArenaBundle {
       scene,
     );
     rune.position.set(site.position.x, 0.075, site.position.z);
-    rune.rotation.x = Math.PI / 2;
+    // Flat on the floor (XZ), never bolted to a wall: towers are built on top.
+    rune.rotation.x = 0;
     rune.material = materials.rune;
     rune.isPickable = false;
     rune.metadata = { siteId: site.id };
@@ -413,7 +416,7 @@ export function buildArena(scene: Scene, materials: MaterialSet): ArenaBundle {
       scene,
     );
     inner.position.set(site.position.x, 0.075, site.position.z);
-    inner.rotation.x = Math.PI / 2;
+    inner.rotation.x = 0;
     inner.material = materials.rune;
     inner.isPickable = false;
     runeRings.push(inner);

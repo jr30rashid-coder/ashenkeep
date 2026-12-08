@@ -164,7 +164,8 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
   // Torus lying flat, additive gold, parented to the ROOT but with its Y pinned to
   // the floor on every frame so the walk bob never lifts the ring off the ground.
   const ring = CreateTorus('wardenGroundRing', { diameter: 2.5, thickness: 0.085, tessellation: 36 }, scene);
-  ring.rotation.x = Math.PI / 2;
+  // Torus geometry is authored in XZ: no rotation keeps the ally ring on the floor.
+  ring.rotation.x = 0;
   ring.position.y = 0.035;
   ring.material = materials.goldRing;
   ring.isPickable = false;
@@ -173,7 +174,7 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
 
   // A wider, fainter halo sells the ring at quality 0 without any glow layer.
   const halo = CreateTorus('wardenGroundHalo', { diameter: 2.9, thickness: 0.05, tessellation: 36 }, scene);
-  halo.rotation.x = Math.PI / 2;
+  halo.rotation.x = 0;
   halo.position.y = 0.02;
   halo.material = materials.goldRing;
   halo.isPickable = false;
@@ -188,7 +189,7 @@ export function buildWarden(scene: Scene, materials: MaterialSet): WardenVisual 
     { diameter: 1.75, thickness: 0.05, tessellation: 28 },
     scene,
   );
-  targetRing.rotation.x = Math.PI / 2;
+  targetRing.rotation.x = 0;
   targetRing.position.y = 0.03;
   targetRing.material = materials.ember;
   targetRing.isPickable = false;

@@ -10,7 +10,12 @@
  *  - hit-stop, slow motion, end-of-wave slow, ultimate charge;
  *  - typed events for every discrete fact the presentation needs.
  *
- * Deliberately absent (later phases): towers, gold, boons, squire, waves FSM/HUD.
+ * P3 adds: towers on the six build sites, projectiles, the economy (gold, kill
+ * rewards, combo, sell refund, rush bonus), the Prep -> Wave -> Result match FSM,
+ * speed-up, wave preview/intensity and automatic gold sweep at wave end.
+ *
+ * Deliberately absent (later phases): Nova/Ashfall, squire, boons, upgrade branches,
+ * the final UI.
  *
  * Purity: no Babylon, no DOM (docs/03 §2 rule 1) — enforced by lint and
  * tests/unit/sim-purity.test.ts.
@@ -42,7 +47,16 @@ import { ENEMY_REGISTRY } from '../data/registries.js';
 import { registerPhaseContent } from '../data/content.js';
 import type { EnemyDef, StatKey } from '../data/types.js';
 import { BLADE, COMBAT_FEEL, DASH, WARDEN, KEEP_DANGER_RATIO } from '../data/warden.js';
-import { KEEP, KEEP_MAX_HEALTH, WARDEN_SPAWN, clampToArena } from '../data/arena.js';
+import { BUILD_SITES, KEEP, KEEP_MAX_HEALTH, WARDEN_SPAWN, clampToArena } from '../data/arena.js';
+import { bodyFor, createTower, resetTower, type Tower } from './entities/tower.js';
+import { createProjectile, type Projectile } from './entities/projectile.js';
+import { createEconomy, type Economy } from './systems/economy.js';
+import { createBuildSystem, type BuildOutcome, type BuildSystem } from './systems/build.js';
+import { createMatch, type Match, type MatchPhase, type MatchResult } from './match.js';
+import { launchProjectile, predictLanding, updateProjectiles, updateTowers } from './systems/towers.js';
+import { LEVEL1, intensityForWave } from '../data/levels/index.js';
+import { TOWER_REGISTRY } from '../data/registries.js';
+import { INTERACT_REACH } from '../data/warden.js';
 
 /** Hard caps from docs/02 §7 (60 phones / 120 desktop) are applied by the caller. */
 export const DEFAULT_ENEMY_CAP = 120;
@@ -58,6 +72,8 @@ export interface SimulationOptions {
   readonly keepHealth?: number;
   /** Start the first wave automatically after the doc's 8 s (docs/02 §7). */
   readonly autoStart?: boolean;
+  /** Starting gold override (docs/02 §8: 100). Used by tests and future talents. */
+  readonly startGold?: number;
 }
 
 export interface SimulationStats {
@@ -74,6 +90,18 @@ export interface SimulationStats {
   readonly gold: number;
   /** Enemies the last step had available to hit (debug honesty metric). */
   readonly inReach: number;
+  // ---- P3: economy + match flow ------------------------------------------
+  readonly phase: MatchPhase;
+  readonly result: MatchResult;
+  readonly prepRemaining: number;
+  readonly canRush: boolean;
+  readonly speedUp: boolean;
+  readonly intensity: number;
+  readonly combo: number;
+  readonly comboBonus: number;
+  readonly towers: number;
+  readonly projectiles: number;
+  readonly waveGold: number;
 }
 
 export interface Simulation {
@@ -100,6 +128,37 @@ export interface Simulation {
   /** Kills currently in contact range: used by the "idle" metric of docs/05. */
   enemiesInReach(range: number): number;
   reset(seed?: number): void;
+
+  // ---------------------------------------------------------------- P3 surface
+  readonly economy: Economy;
+  readonly build: BuildSystem;
+  readonly match: Match;
+  readonly towers: Pool<Tower>;
+  readonly projectiles: Pool<Projectile>;
+  readonly levelId: string;
+  /** Totals for the result screen (docs/04 P3 task 5). */
+  readonly summary: {
+    readonly kills: number;
+    readonly leaked: number;
+    readonly goldEarned: number;
+    readonly goldLeft: number;
+    readonly towers: number;
+    readonly wave: number;
+    readonly result: MatchResult;
+  };
+  /** Contextual tap on a build site (docs/02 §5). */
+  tapSite(siteId: string, towerDefId?: string | null): BuildOutcome;
+  /** Reverts a sale within the 3 s window at full cost (P3 task 3). */
+  undoSale(siteId: string): BuildOutcome;
+  /** Ends the prep early and credits the rush bonus. */
+  rushWave(): number;
+  setSpeedUp(enabled: boolean): void;
+  /** Tower the build menu has selected (null = no selection). */
+  readonly selectedTowerDefId: string | null;
+  selectTowerDef(defId: string | null): void;
+  /** Range circle of the tower currently being previewed (build menu open). */
+  readonly previewRange: { readonly siteId: string; readonly radius: number } | null;
+  previewSite(siteId: string | null, defId?: string | null): void;
 }
 
 type SimBus = EventBus<SimEvents>;
@@ -121,6 +180,19 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
   const waves = createWaveDirector();
   const snapshot = createEnemySnapshot(ENEMY_POOL_SIZE);
 
+  const towers = new Pool<Tower>(createTower, BUILD_SITES.length);
+  const projectiles = new Pool<Projectile>(createProjectile, 48);
+  const level = LEVEL1;
+  const startGold = options.startGold ?? level.startGold;
+  const economy = createEconomy(startGold);
+  let selectedTowerDefId: string | null = null;
+  let previewRange: { siteId: string; radius: number } | null = null;
+  let nextTowerId = 1;
+  let nextProjectileId = 1;
+  let waveGoldAtStart = 0;
+  /** Simulation clock used for interaction timestamps and the build log. */
+  let elapsedSeconds = 0;
+
   const warden: Warden = createWarden(WARDEN_SPAWN.x, WARDEN_SPAWN.z);
   const keep = {
     health: options.keepHealth ?? KEEP_MAX_HEALTH,
@@ -131,7 +203,6 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
   let nextEnemyId = 1;
   let kills = 0;
   let leaked = 0;
-  let gold = 0;
   let logsSpawned = 0;
   let inReach = 0;
 
@@ -153,6 +224,35 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
   const resolve = (stat: StatKey, base: number): number =>
     resolveStat(stat, base, groupByLayer(statModifiers));
 
+  const spawnTowerEntity = (
+    tower: Tower,
+    def: { id: string; cost: number },
+    site: { id: string; position: { x: number; z: number } },
+  ): void => {
+    resetTower(tower, nextTowerId, def as never, site.id, site.position.x, site.position.z, {
+      damage: resolve('damage', (def as { damage?: number }).damage ?? 0),
+      rate: resolve('attackRate', (def as { rate?: number }).rate ?? 1),
+      range: resolve('range', (def as { range?: number }).range ?? 0),
+    });
+    nextTowerId += 1;
+    events.emit('tower:built', {
+      towerId: tower.id,
+      defId: tower.defId,
+      siteId: tower.siteId,
+      x: tower.x,
+      z: tower.z,
+    });
+  };
+
+  const build = createBuildSystem({
+    economy,
+    towers,
+    sites: BUILD_SITES,
+    costOf: (def) => Math.round(resolve('towerCost', def.cost)),
+  });
+
+  const match = createMatch(level);
+
   const spawnEnemy = (defId: string, healthMultiplier: number, pathOffset: number): boolean => {
     let live = 0;
     for (const enemy of enemies.slots) if (enemy.active) live += 1;
@@ -165,6 +265,13 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
     }
     const enemy = enemies.acquire();
     resetEnemy(enemy, nextEnemyId, def, healthMultiplier, pathOffset, 0);
+    // Place the body on the path at spawn time. Without this a fresh enemy sits at
+    // the world origin until the next movement step, and for one frame the towers see
+    // a phantom target at (0,0) — which is what made towers waste shots on nothing.
+    path.sample(0, pathOffset, pathSample);
+    enemy.x = pathSample.x;
+    enemy.z = pathSample.z;
+    enemy.facing = Math.atan2(pathSample.tx, pathSample.tz);
     nextEnemyId += 1;
     logsSpawned += 1;
     events.emit('enemy:spawned', { enemyId: enemy.id, enemyType: enemy.defId, wave: waves.wave });
@@ -173,18 +280,6 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
 
   const removeEnemy = (enemy: Enemy): void => {
     enemies.release(enemy);
-  };
-
-  const registerKill = (enemy: Enemy): void => {
-    kills += 1;
-    gold += Math.round(resolve('goldGain', enemy.goldReward));
-    events.emit('enemy:died', {
-      enemyId: enemy.id,
-      enemyType: enemy.defId,
-      x: enemy.x,
-      z: enemy.z,
-      gold: enemy.goldReward,
-    });
   };
 
   const applyLeak = (enemy: Enemy): void => {
@@ -200,8 +295,75 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
     if (keep.health <= 0) events.emit('keep:destroyed', { wave: waves.wave });
   };
 
+  /**
+   * End-of-wave gold sweep (docs/02 §8). P3 has no pickups on the ground, so the
+   * sweep only finalises the books and reports what the wave paid; the hook exists so
+   * P6 can add ground gold without changing the flow.
+   */
+  const sweepGold = (): number => {
+    const swept = 0;
+    void waveGoldAtStart;
+    return swept;
+  };
+
+  /**
+   * Awards, charges and recycles every enemy that died this step, whether it was
+   * killed by the blade or by a tower shell (one code path, no double counting).
+   */
+  const collectKills = (): void => {
+    enemies.forEachActive((enemy) => {
+      if (!enemy.dead && enemy.health <= 0 && enemy.state === 'dying') enemy.dead = true;
+      if (!enemy.dead) return;
+      const gold = economy.addKillReward(enemy.goldReward);
+      kills += 1;
+      events.emit('enemy:died', {
+        enemyId: enemy.id,
+        enemyType: enemy.defId,
+        x: enemy.x,
+        z: enemy.z,
+        gold,
+      });
+      if (addUltimateCharge(warden, 1)) events.emit('ultimate:charged', { kills });
+      warden.kills = kills;
+      removeEnemy(enemy);
+    });
+  };
+
   const simulation: Simulation = {
     events,
+    economy,
+    build,
+    match,
+    towers,
+    projectiles,
+    levelId: level.id,
+    get selectedTowerDefId(): string | null {
+      return selectedTowerDefId;
+    },
+    get previewRange(): { siteId: string; radius: number } | null {
+      return previewRange;
+    },
+    get summary(): {
+      kills: number;
+      leaked: number;
+      goldEarned: number;
+      goldLeft: number;
+      towers: number;
+      wave: number;
+      result: MatchResult;
+    } {
+      let towerCount = 0;
+      for (const tower of towers.slots) if (tower.active) towerCount += 1;
+      return {
+        kills,
+        leaked,
+        goldEarned: economy.earned,
+        goldLeft: economy.gold,
+        towers: towerCount,
+        wave: match.state.wave,
+        result: match.state.result,
+      };
+    },
     warden,
     keep,
     time,
@@ -217,8 +379,11 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
     get stats(): SimulationStats {
       let live = 0;
       for (const enemy of enemies.slots) if (enemy.active) live += 1;
+      const matchState = match.state;
+      let towerCount = 0;
+      for (const tower of towers.slots) if (tower.active) towerCount += 1;
       return {
-        wave: waves.wave,
+        wave: matchState.wave,
         wavePhase: waves.phase,
         activeEnemies: live,
         pendingSpawns: waves.pendingSpawns,
@@ -228,12 +393,24 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
         wardenHealth: warden.health,
         wardenDown: warden.down,
         ultimateCharge: warden.ultimateCharge,
-        gold,
+        gold: economy.gold,
         inReach,
+        phase: matchState.phase,
+        result: matchState.result,
+        prepRemaining: matchState.prepRemaining,
+        canRush: matchState.canRush,
+        speedUp: matchState.speedUp,
+        intensity: matchState.intensity,
+        combo: economy.combo,
+        comboBonus: economy.comboBonus,
+        towers: towerCount,
+        projectiles: projectiles.activeCount,
+        waveGold: economy.gold - waveGoldAtStart,
       };
     },
     step(dt: number, input: WardenMoveInput): void {
       if (!(dt > 0)) return;
+      elapsedSeconds += dt;
 
       // ---- time effects first: a hit-stop freezes gameplay, not the clock ----
       time.update(dt);
@@ -354,28 +531,99 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
         }
       }
 
-      // ---- deaths: award, charge the ultimate, then recycle the slot ---------
-      enemies.forEachActive((enemy) => {
-        if (!enemy.dead && enemy.health <= 0 && enemy.state === 'dying') enemy.dead = true;
-        if (!enemy.dead) return;
-        registerKill(enemy);
-        if (addUltimateCharge(warden, 1)) events.emit('ultimate:charged', { kills: warden.kills });
-        warden.kills = kills;
-        removeEnemy(enemy);
+      // ---- match flow: Prep -> Wave -> Result (docs/04 P3 task 5) --------------
+      const phaseBefore = match.state.phase;
+      match.tick({
+        dt,
+        enemiesAlive: countLive(),
+        pendingSpawns: waves.pendingSpawns,
+        keepHealth: keep.health,
+        onStartWave: (waveIndex) => {
+          waves.beginWave(waveIndex);
+          waveGoldAtStart = economy.gold;
+          events.emit('wave:started', { wave: waveIndex, intensity: intensityForWave(waveIndex) });
+        },
+        onResult: (result) => {
+          events.emit('match:ended', { result, wave: match.state.wave, kills, gold: economy.gold });
+        },
       });
-
-      // ---- waves -------------------------------------------------------------
-      waves.update(dt, countLive(), (request) =>
-        spawnEnemy(request.defId, request.healthMultiplier, request.pathOffset),
-      );
-      if (waves.phase === 'clearing' && countLive() === 0) {
-        // End-of-wave breath: a brief slow so the last kill reads (docs/02 §13).
+      if (phaseBefore === 'wave' && match.state.phase === 'prep') {
+        // End-of-wave: sweep the gold, pay the wave total and breathe for 0.35s.
+        const swept = sweepGold();
+        events.emit('wave:cleared', {
+          wave: match.state.wave,
+          gold: economy.gold,
+          swept,
+          earned: economy.earned,
+        });
+        economy.resetCombo();
         time.requestSlowMotion(COMBAT_FEEL.waveEndSlowScale, COMBAT_FEEL.waveEndSlowSeconds);
         events.emit('feel:slowMotion', {
           scale: COMBAT_FEEL.waveEndSlowScale,
           seconds: COMBAT_FEEL.waveEndSlowSeconds,
         });
       }
+
+      // ---- spawning (the director only owns WHAT spawns, the FSM owns WHEN) ----
+      waves.update(dt, countLive(), (request) =>
+        spawnEnemy(request.defId, request.healthMultiplier, request.pathOffset),
+      );
+
+      // ---- towers + projectiles ----------------------------------------------
+      updateTowers(towers, enemies, dt, (tower, target) => {
+        const def = TOWER_REGISTRY.get(tower.defId);
+        if (!def) return false;
+        // Lobbing predicts where the target WILL be; the bolt aims at where it is.
+        const landing = target
+          ? def.targeting === 'area'
+            ? predictLanding(target, bodyFor(def.id).flightTime, path, pathSample)
+            : { x: target.x, z: target.z }
+          : { x: tower.x, z: tower.z };
+        const projectile = projectiles.acquire();
+        launchProjectile(projectile, nextProjectileId, tower, target, landing, def.damageSchool);
+        nextProjectileId += 1;
+        tower.recoil = 1;
+        events.emit('tower:fired', {
+          towerId: tower.id,
+          defId: tower.defId,
+          siteId: tower.siteId,
+          x: tower.x,
+          z: tower.z,
+          targetX: landing.x,
+          targetZ: landing.z,
+          lobbed: projectile.lobbed,
+        });
+        return true;
+      });
+
+      updateProjectiles(projectiles, enemies, dt, (projectile, hits) => {
+        for (const hit of hits) {
+          events.emit('enemy:hit', {
+            enemyId: hit.enemy.id,
+            enemyType: hit.enemy.defId,
+            damage: hit.damage,
+            x: hit.enemy.x,
+            z: hit.enemy.z,
+            killing: hit.killing,
+          });
+        }
+        if (projectile.splashRadius > 0) {
+          // Ember Mortar leaves a scorch mark where it lands (docs/02 §17).
+          events.emit('scorch:mark', {
+            x: projectile.targetX,
+            z: projectile.targetZ,
+            radius: projectile.splashRadius,
+            seconds: 3,
+          });
+          events.emit('feel:shake', { strength: 0.12, seconds: 0.14 });
+        }
+      });
+
+      // Tower kills take the same path as blade kills: award, charge, recycle.
+      collectKills();
+
+      // ---- economy clock ------------------------------------------------------
+      economy.update(dt);
 
       snapshot.write(enemies, typeIdx);
       void keepTouched;
@@ -389,6 +637,61 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
       void KEEP_DANGER_RATIO;
       void statModifiers;
     },
+    undoSale(siteId: string): BuildOutcome {
+      const site = BUILD_SITES.find((entry) => entry.id === siteId);
+      if (!site) return { kind: 'refused-empty', siteId };
+      return build.undoSale({
+        site,
+        now: elapsedSeconds,
+        spawnTower: (tower, def, target) => {
+          spawnTowerEntity(tower, def, target);
+          events.emit('tower:built', {
+            towerId: tower.id,
+            defId: def.id,
+            siteId: target.id,
+            x: target.position.x,
+            z: target.position.z,
+          });
+        },
+      });
+    },
+    tapSite(siteId: string, towerDefId: string | null = null): BuildOutcome {
+      const site = BUILD_SITES.find((entry) => entry.id === siteId);
+      if (!site) return { kind: 'refused-empty', siteId };
+      return build.tapSite({
+        site,
+        towerDefId: towerDefId ?? simulation.selectedTowerDefId,
+        wardenX: warden.x,
+        wardenZ: warden.z,
+        reach: INTERACT_REACH,
+        now: elapsedSeconds,
+        spawnTower: spawnTowerEntity,
+      });
+    },
+    rushWave(): number {
+      const bonus = match.rush();
+      if (bonus > 0) {
+        economy.addGold(bonus);
+        events.emit('wave:rushed', { gold: bonus });
+      }
+      return bonus;
+    },
+    setSpeedUp(enabled: boolean): void {
+      match.setSpeedUp(enabled);
+      events.emit('speed:changed', { enabled });
+    },
+    selectTowerDef(defId: string | null): void {
+      selectedTowerDefId = defId;
+    },
+    previewSite(siteId: string | null, defId: string | null = null): void {
+      if (!siteId) {
+        previewRange = null;
+        return;
+      }
+      const def = TOWER_REGISTRY.get(defId ?? simulation.selectedTowerDefId ?? '');
+      const radius = def ? resolve('range', def.range) : 0;
+      previewRange = radius > 0 ? { siteId, radius } : null;
+    },
     requestDash(): boolean {
       if (!canDash(warden)) return false;
       startDash(warden);
@@ -396,8 +699,13 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
       return true;
     },
     startWave(): void {
+      // Fast-forward the prep clock so the wave starts on the next step. The match FSM
+      // remains the single owner of phase transitions.
       waves.beginFirstWave();
-      events.emit('wave:started', { wave: waves.wave });
+      events.emit('wave:started', {
+        wave: Math.max(1, waves.wave),
+        intensity: intensityForWave(Math.max(1, waves.wave)),
+      });
     },
     enemiesInReach(range: number): number {
       let count = 0;
@@ -409,17 +717,36 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
       }
       return count;
     },
+    /**
+     * Full retry reset (docs/04 P3 task 5: "إعادة محاولة تصفر كل شيء").
+     *
+     * Everything that could carry state across a run is cleared here: enemies,
+     * towers, projectiles, gold, combo, wave index, prep clock, result, speed-up,
+     * build log, selection and the event bus. A test asserts no residue.
+     */
     reset(nextSeed?: number): void {
       enemies.releaseAll();
+      towers.releaseAll();
+      projectiles.releaseAll();
       grid.clear();
       time.reset();
       waves.reset();
+      match.reset();
+      economy.reset(startGold);
+      build.reset();
       rng = createRng(nextSeed ?? seed);
       kills = 0;
       leaked = 0;
-      gold = 0;
       inReach = 0;
       logsSpawned = 0;
+      elapsedSeconds = 0;
+      waveGoldAtStart = 0;
+      selectedTowerDefId = null;
+      previewRange = null;
+      nextEnemyId = 1;
+      nextTowerId = 1;
+      nextProjectileId = 1;
+      keepTouched = false;
       keep.health = keep.maxHealth;
       warden.x = WARDEN_SPAWN.x;
       warden.z = WARDEN_SPAWN.z;

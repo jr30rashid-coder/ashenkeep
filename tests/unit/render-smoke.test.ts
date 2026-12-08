@@ -82,9 +82,11 @@ describe('render smoke (NullEngine)', () => {
     // Arena + props + warden + stress template. Twelve individually animatable
     // rune rings are the only intentional per-site meshes; everything else merged.
     expect(built.stats().meshes).toBeLessThan(80);
-    // 12 = the P1 set (9) + enemy body + enemy eyes (P2). Every material is frozen
-    // and shared, so this number only changes when a phase adds a real new look.
-    expect(built.stats().materials).toBeLessThanOrEqual(12);
+    // 14 = the P1 set (9) + enemy body + enemy eyes (P2) + scorch decals + range
+    // preview (P3). Every material is frozen and shared — including the scorch pool,
+    // which uses ONE material for all twelve decals — so this number only changes when
+    // a phase adds a real new look.
+    expect(built.stats().materials).toBeLessThanOrEqual(14);
   });
 
   it('keeps one independently animatable rune ring per build site', () => {

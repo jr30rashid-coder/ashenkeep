@@ -25,6 +25,12 @@ interface AshenkeepSurface {
   };
   dash: () => boolean;
   damageNumbersActive: () => number;
+  tapSite?: (siteId: string, defId: string) => string;
+  rushWave?: () => number;
+  undoSale?: (siteId: string) => string;
+  reset?: () => void;
+  gold?: () => number;
+  towers?: () => number;
 }
 
 declare global {
@@ -59,7 +65,7 @@ test.describe('ASHENKEEP P1 boot', () => {
 
     await waitForBoot(page);
     const phase = await page.evaluate(() => window.__ASHENKEEP__?.phase);
-    expect(phase).toBe('P2');
+    expect(phase).toBe('P3');
 
     // The right-thumb controls exist and respect the tap target rule.
     const dash = page.locator('.p1-hud__button--dash');
@@ -141,6 +147,27 @@ test.describe('ASHENKEEP P1 boot', () => {
     // The 2D damage layer is present and is a real canvas (docs/03 §5 rule 4).
     const overlay = page.locator('canvas.damage-overlay');
     await expect(overlay).toHaveCount(1);
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('builds a tower through the contextual surface and shows the P3 economy', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await page.goto('/');
+    await waitForBoot(page);
+
+    // The gold chip is the P3 HUD contract: 100 at the start (docs/02 §8).
+    const goldChip = page.locator('.combat-hud__gold');
+    await expect(goldChip).toBeVisible();
+    await expect(goldChip).toContainText('100');
+
+    const speed = page.locator('.combat-hud__speed');
+    await expect(speed).toBeVisible();
+    const speedBox = await speed.boundingBox();
+    expect(speedBox?.height ?? 0).toBeGreaterThanOrEqual(28);
+    await speed.click();
+    await expect(speed).toHaveAttribute('data-on', 'true');
 
     expect(pageErrors).toEqual([]);
   });

@@ -46,12 +46,20 @@ export function buildEnemyTemplates(
   return [buildGhoul(scene, bodyMaterial, eyeMaterial), buildHound(scene, bodyMaterial, eyeMaterial)];
 }
 
-function mergeInto(parts: Mesh[], name: string, material: StandardMaterial, toon: boolean): Mesh {
+function mergeInto(
+  parts: Mesh[],
+  name: string,
+  material: StandardMaterial,
+  toon: boolean,
+  tint?: Color3,
+): Mesh {
   const merged = Mesh.MergeMeshes(parts, true, true, undefined, false, false);
   if (!merged) throw new Error(`Failed to merge "${name}"`);
   merged.name = name;
-  // Bake AFTER merging so the gradient is normalised over the whole silhouette.
-  if (toon) applyGreyscaleToonLighting(merged, { rim: 0.5, depth: 0.55 });
+  // Bake AFTER merging so the gradient is normalised over the whole silhouette, and
+  // bake the corruption tint into it so the violet body never depends on the
+  // instanced-colour define being present (see applyGreyscaleToonLighting).
+  if (toon) applyGreyscaleToonLighting(merged, { rim: 0.5, depth: 0.55, tint });
   merged.material = material;
   merged.isPickable = false;
   return merged;
@@ -96,7 +104,7 @@ function buildGhoul(
 
   return {
     id: 'ghoul',
-    body: mergeInto(parts, 'enemy.template.ghoul', bodyMaterial, true),
+    body: mergeInto(parts, 'enemy.template.ghoul', bodyMaterial, true, ENEMY_TINTS['ghoul']),
     eyes: mergeInto(eyeParts, 'enemy.template.ghoul.eyes', eyeMaterial, false),
     dispose(): void {
       this.body.dispose();
@@ -147,7 +155,7 @@ function buildHound(
 
   return {
     id: 'hound',
-    body: mergeInto(parts, 'enemy.template.hound', bodyMaterial, true),
+    body: mergeInto(parts, 'enemy.template.hound', bodyMaterial, true, ENEMY_TINTS['hound']),
     eyes: mergeInto(eyeParts, 'enemy.template.hound.eyes', eyeMaterial, false),
     dispose(): void {
       this.body.dispose();

@@ -15,13 +15,15 @@ import type { SimulationStats } from '../../sim/simulation.js';
 
 export interface CombatHud {
   readonly element: HTMLElement;
-  update(stats: SimulationStats, prepSeconds: number): void;
+  update(stats: SimulationStats, prepSeconds: number, nextWaveLabel?: string): void;
   dispose(): void;
 }
 
 export interface CombatHudOptions {
   readonly i18n: I18n;
   readonly container?: HTMLElement;
+  /** Speed toggle handler (docs/02 §8: ×1.5 switch, HUD-owned in P3). */
+  readonly onToggleSpeed?: (() => void) | undefined;
 }
 
 function makeBar(
@@ -58,6 +60,26 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   const keepBar = makeBar('hud.keep', i18n);
   bars.append(wardenBar.root, keepBar.root);
 
+  // ---- P3 economy row: gold, combo, speed toggle, next-wave preview -------------
+  const economy = document.createElement('div');
+  economy.className = 'combat-hud__economy';
+  const goldChip = document.createElement('span');
+  goldChip.className = 'combat-hud__chip combat-hud__gold';
+  const comboChip = document.createElement('span');
+  comboChip.className = 'combat-hud__chip combat-hud__combo';
+  const speedButton = document.createElement('button');
+  speedButton.type = 'button';
+  speedButton.className = 'combat-hud__speed';
+  speedButton.textContent = i18n.t('hud.speedUp');
+  speedButton.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    options.onToggleSpeed?.();
+  });
+  const nextWave = document.createElement('span');
+  nextWave.className = 'combat-hud__next';
+  economy.append(goldChip, comboChip, speedButton, nextWave);
+
   const info = document.createElement('div');
   info.className = 'combat-hud__info';
   const waveChip = document.createElement('span');
@@ -73,18 +95,18 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   ultimateFill.className = 'combat-hud__ultimate-fill';
   ultimate.append(ultimateFill);
 
-  element.append(bars, info, ultimate);
+  element.append(bars, info, ultimate, economy);
   container.append(element);
 
   let lastSignature = '';
 
   return {
     element,
-    update(stats: SimulationStats, prepSeconds: number): void {
+    update(stats: SimulationStats, prepSeconds: number, nextWaveLabel = ''): void {
       const wardenRatio = stats.wardenDown ? 0 : Math.max(0, stats.wardenHealth / 120);
       const keepRatio = Math.max(0, Math.min(1, stats.keepHealth / 100));
       // ~10Hz is enough for a health bar and keeps text layout off the critical path.
-      const signature = `${Math.round(wardenRatio * 40)}:${Math.round(keepRatio * 40)}:${stats.wave}:${stats.wavePhase}:${Math.ceil(prepSeconds)}:${stats.kills}:${Math.round(stats.ultimateCharge * 20)}:${stats.wardenDown}`;
+      const signature = `${Math.round(wardenRatio * 40)}:${Math.round(keepRatio * 40)}:${stats.wave}:${stats.wavePhase}:${Math.ceil(prepSeconds)}:${stats.kills}:${Math.round(stats.ultimateCharge * 20)}:${stats.wardenDown}:${Math.round(stats.gold)}:${stats.combo}:${stats.speedUp}:${nextWaveLabel}`;
       if (signature === lastSignature) return;
       lastSignature = signature;
 
@@ -109,6 +131,24 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
 
       ultimateFill.style.width = `${Math.round(stats.ultimateCharge * 100)}%`;
       ultimate.dataset['ready'] = stats.ultimateCharge >= 1 ? 'true' : 'false';
+
+      // ---- P3 economy --------------------------------------------------------
+      goldChip.textContent = `${i18n.t('hud.gold')} ${Math.round(stats.gold)}`;
+      if (stats.combo > 0) {
+        comboChip.hidden = false;
+        comboChip.dataset['tier'] = stats.comboBonus >= 0.5 ? '2' : stats.comboBonus > 0 ? '1' : '0';
+        comboChip.textContent =
+          stats.comboBonus > 0
+            ? `${i18n.t('hud.combo', { count: stats.combo })} · ${i18n.t('hud.comboBonus', {
+                percent: Math.round(stats.comboBonus * 100),
+              })}`
+            : i18n.t('hud.combo', { count: stats.combo });
+      } else {
+        comboChip.hidden = true;
+      }
+      speedButton.dataset['on'] = stats.speedUp ? 'true' : 'false';
+      speedButton.setAttribute('aria-pressed', stats.speedUp ? 'true' : 'false');
+      nextWave.textContent = nextWaveLabel;
     },
     dispose(): void {
       element.remove();

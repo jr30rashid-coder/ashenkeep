@@ -16,11 +16,18 @@ import { warmupShaders } from './boot/warmup.js';
 import { GameLoop, bindAutoPause } from './core/loop.js';
 import { WARDEN_SPAWN } from './data/arena.js';
 import { createSimulation, type Simulation } from './sim/simulation.js';
+import { SPEED_UP_SCALE } from './sim/match.js';
 import { ENEMY_BODY } from './data/enemies.js';
 import { createSfx } from './audio/sfx.js';
 import { createDamageOverlay } from './render/vfx/damage-overlay.js';
 import { createCombatFeedback } from './render/combat-feedback.js';
 import { createCombatHud } from './ui/hud/combat-hud.js';
+import { createBuildUi } from './ui/build/build-menu.js';
+import { createResultScreen } from './ui/screens/result-screen.js';
+import { createP3Wiring } from './game/p3-wiring.js';
+import { TOWER_DEFINITIONS } from './data/towers.js';
+import { SELL_REFUND_RATIO } from './data/towers.js';
+import { registerPhaseContent } from './data/content.js';
 import { createDebugOverlay, debugEnabled } from './debug/overlay.js';
 import { createInput } from './input/index.js';
 import { createEngineBundle } from './render/engine.js';
@@ -135,7 +142,10 @@ async function boot(): Promise<void> {
   hud.setTouchVisible(capabilities.touch);
 
   // ----------------------------------------------------------- P2 sim + feedback
-  const combatHud = createCombatHud({ i18n });
+  const combatHud = createCombatHud({
+    i18n,
+    onToggleSpeed: () => simulation.setSpeedUp(!simulation.stats.speedUp),
+  });
   const damageOverlay = createDamageOverlay(appRoot);
   const sfx = createSfx();
   sfx.setVolume(save.settings.soundVolume);
@@ -163,6 +173,60 @@ async function boot(): Promise<void> {
     damageNumbers: damageOverlay.numbers,
     sfx,
     reduceMotion: save.settings.reduceMotion,
+  });
+
+  // ------------------------------------------------------------- P3 build + result
+  registerPhaseContent();
+  const buildUi = createBuildUi({
+    i18n,
+    towers: TOWER_DEFINITIONS,
+    sellRatio: SELL_REFUND_RATIO,
+  });
+  const resultScreen = createResultScreen({
+    i18n,
+    onRetry: () => {
+      simulation.reset();
+      resultScreen.hide();
+      buildUi.close();
+      for (const slot of sceneBundle.towers.slots) slot.hide();
+      sceneBundle.rangePreview.hide();
+      sceneBundle.scorch.clear();
+    },
+    onContinue: () => {
+      // P3 has nowhere to go yet: keeping the panel up is honest, P5 owns the hub.
+      console.info('[p3] continue is a no-op until the hub exists (P5)');
+    },
+  });
+  const p3 = createP3Wiring({
+    simulation,
+    scene: sceneBundle,
+    buildUi,
+    resultScreen,
+    i18n,
+    towers: TOWER_DEFINITIONS,
+    onOutcome: (outcome) => {
+      if (outcome.kind === 'built') sfx.play('build');
+      if (outcome.kind === 'sold') sfx.play('sell');
+      if (outcome.kind === 'refused-not-enough-gold') sfx.play('refuse');
+    },
+  });
+
+  // Taps: the canvas is the game surface, so a tap that is not on a ring falls through
+  // to the stick (the input layer handles movement; this only owns the build tap).
+  const onBuildTap = (event: PointerEvent): void => {
+    if (event.pointerType === 'keyboard') return;
+    const rect = appRoot.getBoundingClientRect();
+    const consumed = p3.tap(event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height);
+    if (consumed) event.preventDefault();
+  };
+  appRoot.addEventListener('pointerdown', onBuildTap);
+
+  // Scorch decals come straight from the simulation's event stream.
+  simulation.events.on('scorch:mark', (mark) => {
+    sceneBundle.scorch.mark(mark.x, mark.z, mark.radius, mark.seconds);
+  });
+  simulation.events.on('tower:fired', (shot) => {
+    sceneBundle.towers.slots.find((slot) => slot.siteId === shot.siteId)?.recoil();
   });
 
   const resizeOverlay = (): void => {
@@ -214,7 +278,9 @@ async function boot(): Promise<void> {
         timeSeconds += dt;
 
         const { state } = input;
-        simulation.step(dt, {
+        // ×1.5 speed (docs/02 §8) is a time-scale on the simulation only; the renderer
+        // and camera keep running at wall-clock speed so the game never looks jerky.
+        simulation.step(dt * (simulation.stats.speedUp ? SPEED_UP_SCALE : 1), {
           moveX: state.move.x,
           moveZ: state.move.z,
           speed: state.moving ? 1 : 0,
@@ -232,6 +298,7 @@ async function boot(): Promise<void> {
         sceneBundle.stress?.update(timeSeconds);
         sceneBundle.shards.update(dt);
         sceneBundle.enemies.update(dt, timeSeconds, simulation.snapshot);
+        p3.update(dt, timeSeconds);
       },
       render: (alpha) => {
         const warden = simulation.warden;
@@ -247,7 +314,10 @@ async function boot(): Promise<void> {
         });
         // The HUD updates at ~10Hz; the sim runs at 60Hz.
         hudTick += 1;
-        if (hudTick % 6 === 0) combatHud.update(simulation.stats, simulation.waves.prepRemaining);
+        if (hudTick % 6 === 0) {
+          const stats = simulation.stats;
+          combatHud.update(stats, simulation.waves.prepRemaining, p3.nextWaveLabel(stats));
+        }
         void alpha;
       },
       onFrameStats: (fps, cap) => {
@@ -317,7 +387,7 @@ async function boot(): Promise<void> {
   Object.defineProperty(window, '__ASHENKEEP__', {
     value: Object.freeze({
       version: '0.0.0',
-      phase: 'P2',
+      phase: 'P3',
       save: loaded.status,
       platform: platform.capabilities.id,
       quality: qualityDescriptor(quality).level,
@@ -336,6 +406,13 @@ async function boot(): Promise<void> {
       // P2 introspection for E2E and the debug overlay (read-only).
       sim: () => ({ ...simulation.stats }),
       dash: () => simulation.requestDash(),
+      // P3 introspection / driving surface (read-mostly; the taps go through the sim).
+      gold: () => simulation.economy.gold,
+      towers: () => simulation.stats.towers,
+      tapSite: (siteId: string, defId: string) => simulation.tapSite(siteId, defId).kind,
+      rushWave: () => simulation.rushWave(),
+      undoSale: (siteId: string) => simulation.undoSale(siteId).kind,
+      reset: () => simulation.reset(),
       damageNumbersActive: () => damageOverlay.numbers.activeCount,
     }),
     configurable: false,
@@ -347,6 +424,10 @@ async function boot(): Promise<void> {
     feedback.dispose();
     damageOverlay.dispose();
     combatHud.dispose();
+    appRoot.removeEventListener('pointerdown', onBuildTap);
+    p3.dispose();
+    buildUi.dispose();
+    resultScreen.dispose();
     sfx.dispose();
     unbindAutoPause();
     wakeLock.dispose();

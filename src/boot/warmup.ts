@@ -17,8 +17,16 @@ export async function warmupShaders(options: WarmupOptions): Promise<void> {
   const { scene, onProgress } = options;
   onProgress?.(0.6);
 
-  // Force a compile of the current pipeline outside the visible loop.
+  // Warm-up draws the scene with ZERO thin instances (no enemy has spawned yet), so
+  // a StandardMaterial that is frozen afterwards keeps a compiled effect WITHOUT the
+  // INSTANCESCOLOR define. Clear the compiled effect of every material once the warm
+  // frame is done: the next draw happens with thin instances alive and compiles the
+  // instanced-colour variant. Without this the enemies render untinted (flat grey) —
+  // the exact symptom seen on the phone.
   scene.render();
+  for (const material of scene.materials) {
+    material.getEffect()?.dispose();
+  }
 
   // Let the loading screen paint before handing control to the main loop.
   await new Promise<void>((resolve) => {

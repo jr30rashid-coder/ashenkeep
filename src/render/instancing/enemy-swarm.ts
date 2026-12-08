@@ -15,9 +15,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import type { EnemyTemplate } from '../builders/enemies.js';
-import { ENEMY_TINTS } from '../builders/enemies.js';
 import type { EnemySnapshot } from '../../sim/snapshot.js';
-import { PALETTE } from '../textures.js';
 
 export interface EnemySwarmOptions {
   readonly scene: Scene;
@@ -48,6 +46,7 @@ interface TypeBucket {
 
 /** Hard cap so a data mistake cannot allocate an unbounded buffer. */
 const MAX_INSTANCES_PER_TYPE = 160;
+const WHITE = new Color3(1, 1, 1);
 
 export function createEnemySwarm(options: EnemySwarmOptions): EnemySwarm {
   const capacity = Math.min(MAX_INSTANCES_PER_TYPE, Math.max(1, options.capacity));
@@ -59,13 +58,12 @@ export function createEnemySwarm(options: EnemySwarmOptions): EnemySwarm {
     if (!template) continue;
     const matrices = new Float32Array(capacity * 16);
     const colors = new Float32Array(capacity * 4);
-    // Seed with identity + full tint so the first frame is never black.
+    // Seed with identity + white so the first frame shows the BAKED violet tint.
     for (let index = 0; index < capacity; index += 1) {
       Matrix.Identity().copyToArray(matrices, index * 16);
-      const tint = ENEMY_TINTS[template.id] ?? PALETTE.corruption;
-      colors[index * 4] = tint.r;
-      colors[index * 4 + 1] = tint.g;
-      colors[index * 4 + 2] = tint.b;
+      colors[index * 4] = 1;
+      colors[index * 4 + 1] = 1;
+      colors[index * 4 + 2] = 1;
       colors[index * 4 + 3] = 1;
     }
     template.body.thinInstanceSetBuffer('matrix', matrices, 16, false);
@@ -129,10 +127,11 @@ export function createEnemySwarm(options: EnemySwarmOptions): EnemySwarm {
         matrix.copyFrom(Matrix.Compose(scale, rotation, position));
         matrix.copyToArray(bucket.matrices, index * 16);
 
-        // Colour: tint, dimmed by lost health, whitened by the 60ms hit flash.
-        const baseTint = ENEMY_TINTS[bucket.id] ?? PALETTE.corruption;
-        const dim = dying ? 0.35 : 0.55 + 0.45 * healthRatio;
-        tint.copyFrom(baseTint).scaleInPlace(dim);
+        // Colour: a MODULATION over the baked corruption tint. 1 = the palette
+        // violet exactly, <1 dims with lost health, and the hit flash pushes toward
+        // white so the 60ms impact reads (docs/02 §13).
+        const dim = dying ? 0.42 : 0.62 + 0.38 * healthRatio;
+        tint.copyFrom(WHITE).scaleInPlace(dim);
         if (hitFlash > 0) {
           const flash = Math.min(1, hitFlash) * 0.85;
           tint.r = tint.r + (1 - tint.r) * flash;

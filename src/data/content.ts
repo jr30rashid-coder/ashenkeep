@@ -6,8 +6,9 @@
  *
  * Registration is idempotent so hot-reload and tests can call it repeatedly.
  */
-import { ENEMY_REGISTRY, WARDEN_REGISTRY, WEAPON_REGISTRY } from './registries.js';
+import { ENEMY_REGISTRY, TOWER_REGISTRY, WARDEN_REGISTRY, WEAPON_REGISTRY } from './registries.js';
 import { ENEMY_DEFINITIONS } from './enemies.js';
+import { TOWER_DEFINITIONS } from './towers.js';
 import { BLADE, WARDEN } from './warden.js';
 
 export function registerPhaseContent(): void {
@@ -15,5 +16,8 @@ export function registerPhaseContent(): void {
   if (!WARDEN_REGISTRY.has(WARDEN.id)) WARDEN_REGISTRY.register(WARDEN);
   for (const enemy of ENEMY_DEFINITIONS) {
     if (!ENEMY_REGISTRY.has(enemy.id)) ENEMY_REGISTRY.register(enemy);
+  }
+  for (const tower of TOWER_DEFINITIONS) {
+    if (!TOWER_REGISTRY.has(tower.id)) TOWER_REGISTRY.register(tower);
   }
 }

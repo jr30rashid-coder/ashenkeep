@@ -35,6 +35,15 @@ import { createStressSwarm, type StressSwarm } from './instancing/stress-swarm.j
 import { buildEnemyTemplates, type EnemyTemplate } from './builders/enemies.js';
 import { createEnemySwarm, type EnemySwarm } from './instancing/enemy-swarm.js';
 import { createShards, type Shards } from './vfx/shards.js';
+import { buildTowers, type TowersBundle } from './builders/towers.js';
+import {
+  createProjectileLayer,
+  createScorchLayer,
+  type ProjectileLayer,
+  type ScorchLayer,
+} from './vfx/projectiles.js';
+import { createRangePreview, type RangePreview } from './vfx/range-preview.js';
+import { BUILD_SITES } from '../data/arena.js';
 import { ENEMY_POOL_SIZE } from '../sim/simulation.js';
 import type { QualityLevel } from '../save/schema.js';
 
@@ -52,6 +61,14 @@ export interface SceneBundle {
   readonly enemyTemplates: readonly EnemyTemplate[];
   /** Ember shards on enemy death (P2). */
   readonly shards: Shards;
+  /** Built towers on the six sockets (P3). */
+  readonly towers: TowersBundle;
+  /** Thin-instanced bolts and shells (P3). */
+  readonly projectiles: ProjectileLayer;
+  /** Three-second scorch decals from the Ember Mortar (P3). */
+  readonly scorch: ScorchLayer;
+  /** Range preview ring for the build menu (P3). */
+  readonly rangePreview: RangePreview;
   readonly floorMesh: Mesh;
   /** Switches visual tier without rebuilding meshes. */
   applyQuality(level: QualityLevel): void;
@@ -105,6 +122,10 @@ export function createSceneBundle(options: SceneOptions): SceneBundle {
     capacity: ENEMY_POOL_SIZE,
   });
   const shards = createShards(scene, materials.ember);
+  const towers = buildTowers(scene, { stone: materials.stone, ember: materials.ember }, BUILD_SITES);
+  const projectiles = createProjectileLayer(scene, { ember: materials.ember });
+  const scorch = createScorchLayer(scene, { ember: materials.ember });
+  const rangePreview = createRangePreview(scene, { rune: materials.rune });
 
   // Only the warden and the stress swarm cast shadows: the static plaza is merged
   // and frozen, so adding it as a caster would cost a full extra shadow pass.
@@ -130,6 +151,10 @@ export function createSceneBundle(options: SceneOptions): SceneBundle {
     enemies,
     enemyTemplates,
     shards,
+    towers,
+    projectiles,
+    scorch,
+    rangePreview,
     floorMesh: arena.floor,
     applyQuality(level: QualityLevel): void {
       descriptor = qualityDescriptor(level);
@@ -154,6 +179,10 @@ export function createSceneBundle(options: SceneOptions): SceneBundle {
       camera.resize(width, height);
     },
     dispose(): void {
+      rangePreview.dispose();
+      scorch.dispose();
+      projectiles.dispose();
+      towers.dispose();
       shards.dispose();
       enemies.dispose();
       for (const template of enemyTemplates) template.dispose();
