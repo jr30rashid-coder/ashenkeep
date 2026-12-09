@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -63,6 +65,18 @@ jobs:
           name: craft-anything-android-apk
           path: output/craft-anything-android.apk
           retention-days: 90
+
+      - name: Commit APK into the repository
+        if: github.ref_type == 'branch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p apk
+          cp output/craft-anything-android.apk apk/craft-anything-android.apk
+          git add -f apk/craft-anything-android.apk
+          if git diff --cached --quiet; then echo "APK unchanged"; exit 0; fi
+          git commit -m "chore: update prebuilt APK [skip ci]"
+          git push origin HEAD:"${GITHUB_REF_NAME}"
 
       - name: Publish release (on tag)
         if: startsWith(github.ref, 'refs/tags/v')
