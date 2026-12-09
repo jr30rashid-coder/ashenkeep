@@ -140,6 +140,11 @@ async function boot(): Promise<void> {
     isMobile: capabilities.isMobile,
   });
   hud.setTouchVisible(capabilities.touch);
+  // P3: the fps/quality chips are a debug readout and Nova is a launchable skill that P3
+  // forbids. Both were sitting on gameplay space, so they are opt-in now: ?debug shows the
+  // chips again (the debug overlay owns diagnosis from P3 on). Dash stays — it is real.
+  hud.setDiagnosticsVisible(debugEnabled());
+  hud.setNovaVisible(false);
 
   // ----------------------------------------------------------- P2 sim + feedback
   const combatHud = createCombatHud({
@@ -218,8 +223,18 @@ async function boot(): Promise<void> {
   // to the stick (the input layer handles movement; this only owns the build tap).
   const onBuildTap = (event: PointerEvent): void => {
     if (event.pointerType === 'keyboard') return;
+    // The combat strip is pointer-events:none so it never steals a tap, but its one
+    // interactive control (speed / rush) lives inside it. A tap on the strip must never
+    // reach through it and open a build menu for a ring that happens to be underneath.
+    const target = event.target;
+    if (target instanceof Element && target.closest('.combat-hud')) return;
     const rect = appRoot.getBoundingClientRect();
-    const consumed = p3.tap(event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height);
+    const consumed = p3.tap(
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+      rect.width,
+      rect.height,
+    );
     if (consumed) event.preventDefault();
   };
   appRoot.addEventListener('pointerdown', onBuildTap);

@@ -16,6 +16,23 @@ export interface P1Hud {
   setQualityLabel(label: string): void;
   setFps(fps: number): void;
   setTouchVisible(visible: boolean): void;
+  /**
+   * Shows/hides the P1 diagnostics (fps + quality chips).
+   *
+   * They are scaffolding, not chrome: from P3 on they are hidden by default, because a
+   * permanent fps/quality readout is a debug affordance and it used to sit on top of the
+   * combat strip. The debug overlay (?debug) turns them back on.
+   */
+  setDiagnosticsVisible(visible: boolean): void;
+  /**
+   * Shows/hides the Nova button.
+   *
+   * Nova is a LAUNCHABLE skill, which P3 explicitly forbids, so the placeholder button
+   * must not sit on the screen where a player will tap it. The Dash button stays: it is a
+   * real P2/P3 action and, on a phone, the only way to trigger it. The element stays in
+   * the DOM because P4 owns the launchable-skill contract.
+   */
+  setNovaVisible(visible: boolean): void;
   dispose(): void;
 }
 
@@ -86,6 +103,14 @@ export function createP1Hud(options: P1HudOptions = {}): P1Hud {
     },
     setTouchVisible(visible: boolean): void {
       element.classList.toggle('p1-hud--touch', visible);
+    },
+    setDiagnosticsVisible(visible: boolean): void {
+      bar.hidden = !visible;
+      element.classList.toggle('p1-hud--diagnostics', visible);
+    },
+    setNovaVisible(visible: boolean): void {
+      nova.hidden = !visible;
+      element.classList.toggle('p1-hud--nova', visible);
     },
     dispose(): void {
       element.remove();

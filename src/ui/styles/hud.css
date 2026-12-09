@@ -98,14 +98,32 @@
   transform: scale(0.93);
 }
 
+.p1-hud__actions[hidden],
+.p1-hud__bar[hidden],
+.p1-hud__button[hidden] {
+  display: none;
+}
+
 .p1-hud__bar {
+  /*
+    FIXTURE (P3): these two chips (fps + quality) are a P1 diagnostic, and they used to
+    sit at top-right with z-index 25 — directly ON TOP of the combat strip (z-index 22),
+    covering the warden's health bar on every phone screenshot. Diagnostics must never
+    occupy gameplay real estate: they now live in the bottom-left corner, under the
+    thumb-free stick area, and they are 40% transparent.
+  */
   position: absolute;
-  top: calc(10px + env(safe-area-inset-top));
-  left: auto;
-  right: calc(10px + env(safe-area-inset-right));
+  top: auto;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  left: calc(8px + env(safe-area-inset-left));
+  right: auto;
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  opacity: 0.55;
   pointer-events: none;
+  z-index: 1;
 }
 
 .p1-hud__chip {
@@ -154,9 +172,16 @@ body[data-direction='rtl'] .p1-hud__actions {
   top: auto;
 }
 
-body[data-direction='rtl'] .p1-hud__bar {
-  right: calc(10px + env(safe-area-inset-right));
-  left: auto;
+body[data-direction='rtl'] .p1-hud__actions[hidden],
+.p1-hud__bar[hidden],
+.p1-hud__button[hidden] {
+  display: none;
+}
+
+.p1-hud__bar {
+  /* Physical left in BOTH directions: it is a diagnostic, not chrome that mirrors. */
+  left: calc(8px + env(safe-area-inset-left));
+  right: auto;
 }
 
 /* ---------- P2 combat strip (top edge, away from both thumbs) ---------- */
@@ -171,8 +196,15 @@ body[data-direction='rtl'] .p1-hud__bar {
     nothing can ever leave the viewport.
   */
   inset-block-start: calc(8px + env(safe-area-inset-top));
-  inset-inline: calc(10px + env(safe-area-inset-left)) calc(10px + env(safe-area-inset-right));
-  z-index: 22;
+  /*
+    FIXTURE: the strip is inset PHYSICALLY, not logically. With logical insets in RTL the
+    bar rows started at the right edge, where the (now moved) P1 chips and the notch
+    live, and the warden label was clipped to "الحا…" on a phone. Physical insets make
+    the layout identical in Arabic and English, which is what the screenshots asked for.
+  */
+  left: calc(10px + env(safe-area-inset-left));
+  right: calc(10px + env(safe-area-inset-right));
+  z-index: 30;
   display: grid;
   gap: 5px;
   justify-items: stretch;
