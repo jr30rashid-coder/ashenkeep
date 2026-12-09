@@ -18,7 +18,7 @@
 
 أو مباشرة من صفحة الإصدارات:
 
-**https://github.com/jr30rashid-coder/ashenkeep/releases/download/v1.0.0/craft-anything-android.apk**
+**https://github.com/jr30rashid-coder/ashenkeep/releases/download/v1.1.0/craft-anything-android.apk**
 
 خطوات التثبيت:
 
@@ -32,7 +32,7 @@
 >
 > **التحديث:** كل بناء يرفع `versionCode` تلقائيًا، فيتعامل أندرويد معه كتحديث حقيقي.
 
-> ⚠️ إن كنت ثبّتت نسخة أقدم من v1.0.0 (قبل توحيد التوقيع) فاحذفها مرة واحدة ثم ثبّت الجديدة.
+> ⚠️ إن كنت ثبّتت نسخة أقدم من v1.1.0 (قبل توحيد التوقيع) فاحذفها مرة واحدة ثم ثبّت الجديدة.
 
 ### الطريقة 2 — تثبيت من المتصفح (PWA)
 
