@@ -701,13 +701,15 @@ export function createSimulation(options: SimulationOptions = {}): Simulation {
       return true;
     },
     startWave(): void {
-      // Fast-forward the prep clock so the wave starts on the next step. The match FSM
-      // remains the single owner of phase transitions.
-      waves.beginFirstWave();
-      events.emit('wave:started', {
-        wave: Math.max(1, waves.wave),
-        intensity: intensityForWave(Math.max(1, waves.wave)),
-      });
+      // "Skip the wait, start the first wave now."
+      //
+      // P3 regression this fixes: this used to call `waves.beginFirstWave()`, which
+      // ARMS THE DIRECTOR while the match FSM was still in prep. Enemies spawned during
+      // a wave the FSM had not started (so `stats.wave` stayed 0 and `activeEnemies`
+      // was already > 0), and the wave phase then began a second time. The FSM is the
+      // only thing allowed to decide WHEN a wave starts, so we just hand it the cue to
+      // open the prep window immediately and let it arm the director.
+      match.rush();
     },
     enemiesInReach(range: number): number {
       let count = 0;
