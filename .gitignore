@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+# Android build outputs (APK built by CI)
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.apk
+!output/.gitkeep
