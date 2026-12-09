@@ -3,13 +3,15 @@ import { t, getLang, setLang, STR } from './i18n.js'
 import { studyTarget } from './study.js'
 import { buildOffline, buildWithAI, testConnection } from './builder.js'
 import { checkBuild } from './checker.js'
-import { getSettings, saveSettings, PROVIDERS, listProjects, saveProject, getProject, deleteProject, uid } from './storage.js'
+import { getSettings, saveSettings, PROVIDERS, listProjects, saveProject, getProject, deleteProject, uid, trimAnalysis } from './storage.js'
+import { isNative, saveFile, shareText, copyText, onNativeBack } from './platform.js'
 import JSZip from 'jszip'
 
 const app = document.getElementById('app')
 let page = 'make'
 let makeType = 'website'
-let makeMode = 'clean'
+const bootSettings = getSettings()
+let makeMode = bootSettings.deepDefault ? 'deep' : 'clean'
 let current = null // { project, analysis, build, check }
 let showCode = false
 let showPreview = true
@@ -20,6 +22,59 @@ function toast(msg) {
   const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg
   document.body.appendChild(d); setTimeout(() => d.remove(), 2600)
 }
+function closeModal() {
+  document.querySelectorAll('.overlay').forEach((el) => el.remove())
+  document.body.classList.remove('modal-open')
+}
+
+function openModal(inner, { dismissible = true } = {}) {
+  closeModal()
+  const ov = document.createElement('div')
+  ov.className = 'overlay'
+  ov.innerHTML = `<div class="sheet">${inner}</div>`
+  document.body.appendChild(ov)
+  document.body.classList.add('modal-open')
+  ov.addEventListener('click', (e) => {
+    if (dismissible && e.target === ov) closeModal()
+  })
+  ov.querySelectorAll('[data-close]').forEach((b) => (b.onclick = closeModal))
+  return ov
+}
+
+function askConfirm(message, title) {
+  return new Promise((resolve) => {
+    const ov = openModal(`
+      <h3 class="sheet-title">${esc(title || t('confirmDeleteTitle'))}</h3>
+      <p class="muted">${esc(message)}</p>
+      <div class="btn-row">
+        <button class="btn danger" id="ok">${esc(t('delete'))}</button>
+        <button class="btn ghost" data-close>${esc(t('cancel'))}</button>
+      </div>`)
+    ov.querySelector('#ok').onclick = () => { closeModal(); resolve(true) }
+    const observer = new MutationObserver(() => {
+      if (!document.body.contains(ov)) { observer.disconnect(); resolve(false) }
+    })
+    observer.observe(document.body, { childList: true })
+  })
+}
+
+function openFullscreen(html, title) {
+  const ov = openModal(`
+    <div class="sheet-head">
+      <b>${esc(title || t('preview'))}</b>
+      <button class="icon-btn" data-close aria-label="${esc(t('close'))}">✕</button>
+    </div>
+    <iframe class="preview-frame full" title="${esc(t('preview'))}" sandbox="allow-scripts allow-modals allow-forms"></iframe>`, { dismissible: false })
+  ov.classList.add('fullscreen')
+  ov.querySelector('iframe').srcdoc = html
+}
+
+const dismissTopModal = () => {
+  const ov = document.querySelector('.overlay')
+  if (ov) { closeModal(); return true }
+  return false
+}
+
 function applyDir() {
   const l = getLang()
   document.documentElement.lang = l
@@ -148,6 +203,12 @@ async function runFlow() {
     const check = checkBuild(analysis, build, log, makeType)
 
     setStep(4, 100, t('stepReady') + ' ✓'); project.status = 'ready'; project.similarity = check.similarity; pushHist('ready')
+    // Persist the actual result so reopening a project shows what was built,
+    // instead of silently regenerating a different one.
+    project.build = build
+    project.check = { similarity: check.similarity, checks: check.checks, diffs: check.diffs }
+    project.analysis = trimAnalysis(analysis)
+    project.engine = build.engine
     current = { project, analysis, build, check }
     saveProject(project)
     renderReady(document.getElementById('result'), current)
@@ -196,7 +257,7 @@ function renderReady(host, cur) {
       <button class="btn sm" id="rCode">${esc(t('viewCode'))}</button>
       ${project.target && /^https?:\/\//.test(project.target) ? `<a class="btn sm" href="${esc(project.target)}" target="_blank" rel="noopener">${esc(t('openOriginal'))}</a>` : ''}
     </div>
-    <div id="previewBox">${showPreview ? `<iframe class="preview-frame" id="frame" sandbox="allow-scripts allow-modals"></iframe>` : ''}</div>
+    <div id="previewBox">${showPreview ? `<iframe class="preview-frame" id="frame" title="${esc(t('preview'))}" sandbox="allow-scripts allow-modals allow-forms"></iframe>` : ''}</div>
     <div id="codeBox" style="display:none"><code class="block"><pre class="code">${esc(html)}</pre></code></div>
     <div class="btn-row mt">
       <button class="btn primary" id="rZip">${esc(t('downloadZip'))}</button>
@@ -214,15 +275,16 @@ function renderReady(host, cur) {
   document.getElementById('rPreview').onclick = () => { showPreview = !showPreview; renderReady(host, cur) }
   document.getElementById('rCode').onclick = () => { const b = document.getElementById('codeBox'); b.style.display = b.style.display === 'none' ? 'block' : 'none' }
   document.getElementById('rZip').onclick = () => downloadZip(cur)
-  document.getElementById('rCopy').onclick = async () => { try { await navigator.clipboard.writeText(html); toast(t('copied')) } catch { toast('—') } }
+  document.getElementById('rCopy').onclick = async () => {
+    toast(await copyText(html) ? t('copied') : t('shareFailed'))
+  }
   document.getElementById('rShare').onclick = async () => {
-    const data = { title: project.title, text: project.title + ' — Craft Anything', url: location.href }
-    if (navigator.share) { try { await navigator.share(data); toast(t('shared')) } catch {} }
-    else { try { await navigator.clipboard.writeText(location.href); toast(t('copied')) } catch {} }
+    try {
+      const res = await shareText({ title: project.title, text: project.title + ' — Craft Anything', url: project.target || '' })
+      toast(res === 'failed' ? t('shareFailed') : t(res === 'copied' ? 'copied' : 'shared'))
+    } catch { toast(t('shareFailed')) }
   }
-  document.getElementById('rFull').onclick = () => {
-    const w = window.open('', '_blank'); if (w) { w.document.write(html); w.document.close() }
-  }
+  document.getElementById('rFull').onclick = () => openFullscreen(html, project.title)
   document.getElementById('rNew').onclick = () => { current = null; render() }
   document.getElementById('refineBtn').onclick = async () => {
     const note = document.getElementById('refineIn').value.trim()
@@ -242,6 +304,8 @@ function renderReady(host, cur) {
       cur.build = nb
       cur.check = checkBuild(cur.analysis, nb, () => {}, project.type)
       project.similarity = cur.check.similarity
+      project.build = nb
+      project.check = { similarity: cur.check.similarity, checks: cur.check.checks, diffs: cur.check.diffs }
       project.history.push({ at: Date.now(), s: 'refine: ' + note }); saveProject(project)
       toast(t('refined')); renderReady(host, cur)
     } finally { btn.disabled = false }
@@ -256,12 +320,12 @@ async function downloadZip(cur) {
   folder.file('craft.json', JSON.stringify({ request: project.prompt, target: project.target, type: project.type, mode: project.mode, status: project.status, similarity: project.similarity, engine: build.engine, history: project.history, createdAt: new Date(project.createdAt).toISOString() }, null, 2))
   folder.file('README.md', `# ${project.title}\n\nBuilt with Craft Anything — Android edition.\n\n- Target: ${project.target}\n- Request: ${project.prompt}\n- Similarity: ${project.similarity}%\n\nOpen index.html in any browser to run it.\n`)
   const blob = await zip.generateAsync({ type: 'blob' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = 'craft-anything-project.zip'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000)
-  toast(t('downloaded'))
+  try {
+    const res = await saveFile({ blob, filename: 'craft-anything-project.zip', mime: 'application/zip', title: project.title })
+    toast(res.native ? t('savedNative') : t('downloaded'))
+  } catch (e) {
+    toast(t('saveFailed') + ' — ' + e.message)
+  }
 }
 
 // ---------------- PROJECTS ----------------
@@ -281,18 +345,26 @@ function renderProjects(m) {
   m.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
     const p = getProject(b.dataset.open)
     if (!p) return
-    // Re-run quickly from saved data using offline builder so preview works without re-study
-    const analysis = { title: p.title, headings: [p.title], paragraphs: [p.prompt], colors: [], fonts: [], links: [], buttons: [], evidence: [], coverage: 50, live: false }
-    const build = buildOffline(analysis, p.type, p.prompt, () => {})
-    const check = checkBuild(analysis, build, () => {}, p.type)
-    current = { project: p, analysis, build, check }
+    let analysis = p.analysis
+    let build = p.build && p.build.files && p.build.files['index.html'] ? p.build : null
+    let check = p.check
+    if (!build) {
+      // Legacy project saved before results were persisted: rebuild the same way
+      // the offline engine would, and say so rather than pretending it matches.
+      analysis = { title: p.title, headings: [p.title], paragraphs: [p.prompt], colors: [], fonts: [], links: [], buttons: [], evidence: [], coverage: 50, live: false }
+      build = buildOffline(analysis, p.type, p.prompt, () => {})
+      check = checkBuild(analysis, build, () => {}, p.type)
+    }
+    current = { project: p, analysis: analysis || {}, build, check: check || { similarity: p.similarity || 0, checks: [], diffs: [] } }
     page = 'make'; render()
     setTimeout(() => {
       const flow = document.getElementById('flow')
       if (flow) { flow.innerHTML = `<div class="card"><h3>${esc(p.title)}</h3><div id="result"></div></div>`; renderReady(document.getElementById('result'), current) }
     }, 50)
   })
-  m.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm(t('confirmDelete'))) { deleteProject(b.dataset.del); render() } })
+  m.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (await askConfirm(t('confirmDelete'))) { deleteProject(b.dataset.del); render() }
+  })
 }
 
 // ---------------- TOOLS ----------------
@@ -372,6 +444,17 @@ function renderSettings(m) {
 render()
 
 // PWA service worker (installable + offline shell)
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && !isNative()) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}))
+} else if (isNative() && navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+  // clean up caches left by older builds so a new APK never boots a stale shell
+  navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {})
 }
+
+// Android hardware back: close a sheet, else return to the Make screen, else exit
+onNativeBack(() => {
+  if (dismissTopModal()) return
+  if (page !== 'make') { page = 'make'; render(); return }
+  if (current) { current = null; render(); return }
+  window.Capacitor?.Plugins?.App?.exitApp?.()
+})

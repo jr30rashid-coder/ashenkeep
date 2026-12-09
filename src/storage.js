@@ -33,12 +33,47 @@ export function saveSettings(s) {
 export function listProjects() {
   try { return JSON.parse(localStorage.getItem(K_PROJECTS) || '[]') } catch { return [] }
 }
+// A generated index.html can be large; keep the stored copy bounded so a handful
+// of projects cannot blow the ~5 MB localStorage quota.
+const MAX_STORED_HTML = 400000
+const MAX_PROJECTS = 40
+
+function shrink(project) {
+  const copy = { ...project }
+  const html = copy.build?.files?.['index.html']
+  if (typeof html === 'string' && html.length > MAX_STORED_HTML) {
+    copy.build = { ...copy.build, files: { ...copy.build.files, 'index.html': html.slice(0, MAX_STORED_HTML) }, truncated: true }
+  }
+  return copy
+}
+
 export function saveProject(p) {
   const all = listProjects()
-  const i = all.findIndex(x => x.id === p.id)
-  if (i >= 0) all[i] = p; else all.unshift(p)
-  localStorage.setItem(K_PROJECTS, JSON.stringify(all.slice(0, 50)))
-  return p
+  const stored = shrink(p)
+  const i = all.findIndex(x => x.id === stored.id)
+  if (i >= 0) all[i] = stored; else all.unshift(stored)
+  const keep = all.slice(0, MAX_PROJECTS)
+  try {
+    localStorage.setItem(K_PROJECTS, JSON.stringify(keep))
+  } catch {
+    // Quota exceeded: drop the heavy artifacts from the oldest projects first.
+    const light = keep.map((x, idx) => idx === 0 ? x : { ...x, build: x.build ? { entry: x.build.entry, engine: x.build.engine, files: {} } : undefined })
+    localStorage.setItem(K_PROJECTS, JSON.stringify(light))
+  }
+  return stored
+}
+
+// Keep only what the result screen actually needs (evidence stays readable,
+// page bodies/links are dropped) so projects stay small.
+export function trimAnalysis(a) {
+  if (!a) return null
+  return {
+    title: a.title || '', url: a.url || '', description: a.description || '',
+    headings: (a.headings || []).slice(0, 8), paragraphs: (a.paragraphs || []).slice(0, 4),
+    links: (a.links || []).slice(0, 8), buttons: (a.buttons || []).slice(0, 6),
+    colors: (a.colors || []).slice(0, 12), fonts: (a.fonts || []).slice(0, 5),
+    evidence: a.evidence || [], coverage: a.coverage || 0, live: !!a.live,
+  }
 }
 export function getProject(id) {
   return listProjects().find(x => x.id === id) || null

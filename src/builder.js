@@ -71,7 +71,7 @@ footer{background:var(--bg);color:#fff;text-align:center;padding:20px;font-size:
 <section class="hero"><h1>${esc(d.headings[0] || title)}</h1><p>${esc(d.paras[0] || prompt)}</p><div>${btns}</div></section>
 <main>${sections}</main>
 <footer>Built with Craft Anything — Android edition · ${esc(title)}</footer>
-<script>document.querySelectorAll('.btn').forEach(b=>b.onclick=()=>alert('✨ '+(b.textContent||'OK')));</script>
+<script>document.querySelectorAll('.btn').forEach(b=>b.onclick=()=>{const d=document.createElement('div');d.textContent='✨ '+(b.textContent||'OK');d.style.cssText='position:fixed;inset-inline:16px;bottom:16px;background:#2d81ff;color:#fff;padding:12px;border-radius:10px;font-weight:800;text-align:center;z-index:9';document.body.appendChild(d);setTimeout(()=>d.remove(),2000)});</script>
 </body></html>`
   log('  ✓ index.html generated', 'ok')
   return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
@@ -111,9 +111,10 @@ function upd(){document.getElementById('s').textContent=score}
 function draw(){x.fillStyle='#0f1a30';x.fillRect(0,0,360,360);x.fillStyle='#ff6b7a';x.fillRect(food.x*cell+2,food.y*cell+2,cell-4,cell-4);
 snake.forEach((s,i)=>{x.fillStyle=i?'#2fd68a':'#fff';x.fillRect(s.x*cell+1,s.y*cell+1,cell-2,cell-2)})}
 function step(){const h={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
-if(h.x<0||h.y<0||h.x>=N||h.y>=N||snake.some(s=>s.x===h.x&&s.y===h.y)){stop();alert('انتهت اللعبة! النقاط: '+score);return}
+if(h.x<0||h.y<0||h.x>=N||h.y>=N||snake.some(s=>s.x===h.x&&s.y===h.y)){stop();say('انتهت اللعبة! النقاط: '+score);return}
 snake.unshift(h);if(h.x===food.x&&h.y===food.y){score+=10;best=Math.max(best,score);localStorage.setItem('snake_best',best);place()}else snake.pop();upd();draw()}
 function stop(){run=false;clearInterval(timer);document.getElementById('b').textContent=best}
+function say(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;inset-inline:16px;bottom:16px;background:#2d81ff;color:#fff;padding:12px;border-radius:10px;font-weight:800;text-align:center;z-index:9';document.body.appendChild(d);setTimeout(()=>d.remove(),2200)}
 document.getElementById('start').onclick=()=>{if(run)return;reset();run=true;timer=setInterval(step,130)};
 function setD(dx,dy){if(dir.x===-dx&&dir.y===-dy)return;dir={x:dx,y:dy}}
 document.querySelectorAll('.pad button').forEach(b=>b.onclick=()=>{const[a,c]=b.dataset.d.split(',').map(Number);setD(a,c)});
@@ -137,6 +138,7 @@ button{background:${esc(d.c1)};color:#fff;border:0;border-radius:10px;padding:12
 <div class="grid" id="g"></div><button onclick="init()">لعبة جديدة</button>
 <p style="opacity:.7">اسحب أو استخدم الأسهم</p><script>
 let b,s;const g=document.getElementById('g');
+function say(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;inset-inline:16px;bottom:16px;background:#2d81ff;color:#fff;padding:12px;border-radius:10px;font-weight:800;text-align:center;z-index:9';document.body.appendChild(d);setTimeout(()=>d.remove(),2400)}
 function init(){b=Array(16).fill(0);s=0;add();add();draw()}
 function add(){const e=b.map((v,i)=>v?null:i).filter(v=>v!==null);if(!e.length)return;b[e[Math.floor(Math.random()*e.length)]]=Math.random()<.9?2:4}
 function draw(){g.innerHTML='';b.forEach(v=>{const d=document.createElement('div');d.className='cell';d.textContent=v||'';d.style.background=v?['#2d81ff','#38bdf8','#2fd68a','#ffb43c','#ff6b7a','#8b5cf6','#f472b6','#facc15','#fff'][Math.min(8,Math.log2(v))]:'#1c2c4d';d.style.color=v>4?'#111':'#fff';g.appendChild(d)});document.getElementById('s').textContent=s}
@@ -145,7 +147,7 @@ for(let r=0;r<4;r++){let row=[];for(let c=0;c<4;c++){let i;if(dir==='l')i=r*4+c;
 let out=[];for(let i=0;i<row.length;i++){if(row[i]===row[i+1]){out.push(row[i]*2);s+=row[i]*2;i++;moved=true}else out.push(row[i])}
 while(out.length<4)out.push(0);
 for(let c=0;c<4;c++){let i;if(dir==='l')i=r*4+c;if(dir==='r')i=r*4+(3-c);if(dir==='u')i=c*4+r;if(dir==='d')i=(3-c)*4+r;if(nb[i]!==out[c])moved=true;nb[i]=out[c]}}
-if(moved){b=nb;add();draw();if(!b.includes(0)&&!can())alert('انتهت اللعبة! النقاط: '+s)}}
+if(moved){b=nb;add();draw();if(!b.includes(0)&&!can())say('انتهت اللعبة! النقاط: '+s)}}
 function can(){for(let i=0;i<16;i++){if(!b[i])return true;if(i%4<3&&b[i]===b[i+1])return true;if(i<12&&b[i]===b[i+4])return true}return false}
 addEventListener('keydown',e=>{const m={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',ArrowDown:'d'}[e.key];if(m)move(m)});
 let tx,ty;g.addEventListener('touchstart',e=>{tx=e.touches[0].clientX;ty=e.touches[0].clientY},{passive:true});
@@ -167,13 +169,14 @@ button{background:${esc(d.c1)};color:#fff;border:0;border-radius:10px;padding:12
 </style></head><body><h1>🧠 ${esc(title)}</h1><div>المحاولات: <b id="t">0</b> · الأزواج: <b id="m">0</b>/8</div>
 <div class="grid" id="g"></div><button onclick="init()">لعبة جديدة</button><script>
 const E=['🍎','🚀','🎮','⭐','🌙','🔥','💎','🎵'];let first,lock,tries,matched;
+function say(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;inset-inline:16px;bottom:16px;background:#2d81ff;color:#fff;padding:12px;border-radius:10px;font-weight:800;text-align:center;z-index:9';document.body.appendChild(d);setTimeout(()=>d.remove(),2400)}
 function init(){const deck=[...E,...E].sort(()=>Math.random()-.5);first=null;lock=false;tries=0;matched=0;
 document.getElementById('t').textContent=0;document.getElementById('m').textContent=0;
 const g=document.getElementById('g');g.innerHTML='';
 deck.forEach(e=>{const c=document.createElement('div');c.className='card';c.dataset.e=e;c.textContent='?';
 c.onclick=()=>{if(lock||c.classList.contains('open')||c.classList.contains('done'))return;c.classList.add('open');c.textContent=e;
 if(!first){first=c;return}tries++;document.getElementById('t').textContent=tries;
-if(first.dataset.e===e){first.classList.add('done');c.classList.add('done');matched++;document.getElementById('m').textContent=matched;first=null;if(matched===8)setTimeout(()=>alert('🎉 فزت في '+tries+' محاولة!'),300)}
+if(first.dataset.e===e){first.classList.add('done');c.classList.add('done');matched++;document.getElementById('m').textContent=matched;first=null;if(matched===8)setTimeout(()=>say('🎉 فزت في '+tries+' محاولة!'),300)}
 else{lock=true;const a=first;first=null;setTimeout(()=>{a.classList.remove('open');a.textContent='?';c.classList.remove('open');c.textContent='?';lock=false},700)}};
 g.appendChild(c)})}
 init();
@@ -333,14 +336,37 @@ function extractHtml(text, log) {
   return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'ai' }
 }
 
+// Cheap ping: one short request instead of asking the model to generate a page
+// (a full build would burn tokens and rate limit just to validate a key).
 export async function testConnection(log) {
   const s = getSettings()
   if (s.provider === 'offline') { log('ℹ offline mode — no key needed', 'dim'); return true }
+  const prov = PROVIDERS[s.provider]
+  const base = (s.baseUrl || prov.base || '').replace(/\/$/, '')
+  const model = s.model || prov.model
+  if (!s.apiKey) { log('✗ no API key set', 'err'); return false }
+  if (!base || !model) { log('✗ base URL and model are required', 'err'); return false }
   try {
-    const r = await buildWithAI({ title: 'ping', headings: [], colors: [], fonts: [], paragraphs: [] }, 'website', 'Reply with a minimal hello-world HTML page.', log)
-    return !!r
+    const res = s.provider === 'anthropic'
+      ? await fetch(base + '/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': s.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+          body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'ping' }] }),
+        })
+      : await fetch(base + '/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.apiKey}` },
+          body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'ping' }] }),
+        })
+    if (!res.ok) {
+      const body = await res.text().catch(() => '')
+      log(`✗ HTTP ${res.status} ${body.slice(0, 100)}`, 'err')
+      return false
+    }
+    log('✓ key accepted', 'ok')
+    return true
   } catch (e) {
-    log('✗ ' + e.message, 'err')
+    log('✗ ' + e.message + ' (network/CORS?)', 'err')
     return false
   }
 }

@@ -23,12 +23,11 @@ export async function studyTarget(target, type, mode, log) {
   if (isUrl) {
     log(`🌐 ${url}`, 'dim')
     for (const make of PROXIES) {
+      const ctrl = new AbortController()
+      const to = setTimeout(() => ctrl.abort(), 12000)
       try {
         log('  → fetching via proxy…', 'dim')
-        const ctrl = new AbortController()
-        const to = setTimeout(() => ctrl.abort(), 12000)
         const res = await fetch(make(url), { signal: ctrl.signal })
-        clearTimeout(to)
         if (!res.ok) throw new Error('HTTP ' + res.status)
         const html = await res.text()
         if (!html || html.length < 200) throw new Error('empty response')
@@ -38,7 +37,9 @@ export async function studyTarget(target, type, mode, log) {
         analysis.durationMs = Date.now() - started
         return analysis
       } catch (e) {
-        log(`  ✗ ${e.message}`, 'warn')
+        log(`  ✗ ${e.name === 'AbortError' ? 'timeout after 12s' : e.message}`, 'warn')
+      } finally {
+        clearTimeout(to)
       }
     }
     log('⚠ direct fetch blocked — demo analysis from URL + description', 'warn')

@@ -35,6 +35,19 @@ jobs:
           echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
           ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms" || true
 
+      - name: Ensure stable signing key
+        run: |
+          mkdir -p keystore
+          if [ ! -f keystore/craft-anything.jks ]; then
+            echo "Generating the shared development keystore (first run only)"
+            keytool -genkeypair -v               -keystore keystore/craft-anything.jks               -alias craft-anything               -keyalg RSA -keysize 2048 -validity 10950               -storepass craftanything -keypass craftanything               -dname "CN=Craft Anything Dev, OU=Android, O=Storyteller, L=Aden, C=YE"
+          fi
+          printf '%s\n' \
+            'storeFile=../keystore/craft-anything.jks' \
+            'storePassword=craftanything' \
+            'keyAlias=craft-anything' \
+            'keyPassword=craftanything' > android/keystore.properties
+
       - name: Install dependencies
         run: npm ci
 
@@ -51,7 +64,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --stacktrace -PversionCode=${GITHUB_RUN_NUMBER}
 
       - name: Rename APK
         run: |
@@ -73,7 +86,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           mkdir -p apk
           cp output/craft-anything-android.apk apk/craft-anything-android.apk
-          git add -f apk/craft-anything-android.apk
+          git add -f apk/craft-anything-android.apk keystore/craft-anything.jks
           if git diff --cached --quiet; then echo "APK unchanged"; exit 0; fi
           git commit -m "chore: update prebuilt APK [skip ci]"
           git push origin HEAD:"${GITHUB_REF_NAME}"
