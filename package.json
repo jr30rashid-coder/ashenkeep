@@ -10,7 +10,8 @@
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "cap:sync": "npm run build && npx cap sync android",
     "cap:open": "npx cap open android",
-    "cap:apk": "npm run build && npx cap sync android && cd android && ./gradlew assembleDebug"
+    "cap:apk": "npm run build && npx cap sync android && cd android && ./gradlew assembleDebug",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.1.2",
@@ -22,6 +23,8 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
     "vite": "^5.4.8"
   }
 }
