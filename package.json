@@ -22,7 +22,6 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2",
-    "typescript": "^7.0.2",
     "vite": "^5.4.8"
   }
 }

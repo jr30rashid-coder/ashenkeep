@@ -12,14 +12,22 @@
 
 ## 📲 تثبيت التطبيق على هاتفك
 
-### الطريقة 1 — APK جاهز (موصى بها)
+### الطريقة 1 — APK جاهز (موصى بها) ⭐
 
-1. افتح صفحة **Actions** في هذا المستودع على GitHub
-2. اختر أحدث تشغيل ناجح ← **Artifacts** ← حمّل `craft-anything-android-apk`
-3. فك الضغط وثبّت ملف `craft-anything-android.apk` على هاتفك
-   (قد تحتاج السماح بـ«التثبيت من مصادر غير معروفة»)
+**الملف موجود داخل هذا المستودع:** [`apk/craft-anything-android.apk`](apk/craft-anything-android.apk) (3.7 ميجابايت)
 
-أو من **Releases** (عند نشر إصدار `v*`): حمّل `craft-anything-android.apk` مباشرة.
+أو مباشرة من صفحة الإصدارات:
+
+**https://github.com/jr30rashid-coder/ashenkeep/releases/download/v1.0.0/craft-anything-android.apk**
+
+خطوات التثبيت:
+
+1. نزّل `craft-anything-android.apk` على هاتفك
+2. افتح الملف ← قد يطلب الهاتف السماح بـ«التثبيت من مصادر غير معروفة» ← اسمح
+3. اضغط **تثبيت** ← افتح التطبيق
+
+> التطبيق موقّع بمفتاح debug (توقيع تطوير). هذا طبيعي ويثبت ويعمل مباشرة،
+> لكن Google Play يطلب مفتاح إصدار خاصًا للنشر العام.
 
 ### الطريقة 2 — تثبيت من المتصفح (PWA)
 
@@ -35,6 +43,11 @@ npx cap sync android
 cd android && ./gradlew assembleDebug
 # الناتج: android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+أو بأمر واحد: `npm run cap:apk`
+
+البناء التلقائي: كل push إلى فرع `arena/**` أو `main` يشغّل
+`.github/workflows/build-apk.yml` ← يبني APK ← يرفعه كـ Artifact ← ويحدّث `apk/`.
 
 ---
 

@@ -9,7 +9,12 @@ function overlap(a, b) {
   return hit / Math.max(a.size, b.size)
 }
 function colorOverlap(a, b) {
-  const norm = (c) => String(c).toLowerCase().replace(/\s/g, '')
+  // #fff and #ffffff are the same colour; compare expanded forms.
+  const norm = (c) => {
+    let v = String(c).toLowerCase().replace(/\s/g, '')
+    if (/^#[0-9a-f]{3}$/.test(v)) v = '#' + v.slice(1).split('').map((ch) => ch + ch).join('')
+    return v
+  }
   const A = new Set((a || []).map(norm)), B = new Set((b || []).map(norm))
   if (!A.size || !B.size) return 0
   let hit = 0
@@ -25,7 +30,11 @@ export function checkBuild(analysis, build, log, type = 'website') {
   const genHeadings = [...doc.querySelectorAll('h1,h2,h3')].map(h => h.textContent.trim()).filter(Boolean)
   const genText = (doc.body?.textContent || '').replace(/\s+/g, ' ').trim()
   const genColors = new Set()
-  for (const m of html.match(/#[0-9a-fA-F]{3,8}\b/g) || []) genColors.add(m.toLowerCase())
+  for (const m of html.match(/#[0-9a-fA-F]{3,8}\b/g) || []) {
+    let v = m.toLowerCase()
+    if (/^#[0-9a-f]{3}$/.test(v)) v = '#' + v.slice(1).split('').map((ch) => ch + ch).join('')
+    genColors.add(v)
+  }
 
   const checks = []
   const titleScore = analysis.title && genTitle ? (genTitle.toLowerCase().includes(analysis.title.toLowerCase().slice(0, 8)) || analysis.title.toLowerCase().includes(genTitle.toLowerCase().slice(0, 8)) ? 1 : 0.4) : (genTitle ? 0.5 : 0)
@@ -42,14 +51,20 @@ export function checkBuild(analysis, build, log, type = 'website') {
 
   let structScore, structDetail
   if (type === 'game') {
-    structScore = (doc.querySelector('canvas') ? 0.5 : doc.querySelectorAll('button').length > 2 ? 0.3 : 0)
-      + (doc.querySelector('script') ? 0.3 : 0) + (doc.querySelector('button') ? 0.2 : 0)
-    structDetail = 'canvas + controls + game loop'
+    const surface = doc.querySelector('canvas') ? 0.5 : /addEventListener|\.onclick/.test(html) ? 0.3 : 0.1
+    structScore = surface
+      + (doc.querySelector('script') ? 0.3 : 0)
+      + (doc.querySelector('button') ? 0.2 : 0.1)
+    structDetail = 'game surface + controls + game loop'
   } else if (type === 'app') {
-    structScore = (doc.querySelector('input, textarea, select') ? 0.4 : 0)
-      + (doc.querySelectorAll('button').length > 0 ? 0.3 : 0)
-      + (/localStorage/.test(html) ? 0.3 : 0.1)
-    structDetail = 'input fields + buttons + local storage'
+    const btns = doc.querySelectorAll('button').length
+    // A calculator has no text inputs but is still a complete app: a keypad of
+    // buttons counts as the interactive surface.
+    const keypad = /createElement\(\s*["']button/.test(html) || /keypad|keys\s*=/.test(html)
+    structScore = (doc.querySelector('input, textarea, select') ? 0.35 : (btns >= 4 || keypad) ? 0.35 : 0.1)
+      + (/onclick|addEventListener/.test(html) ? 0.35 : 0)
+      + (/localStorage|__LS/.test(html) ? 0.3 : 0.1)
+    structDetail = 'inputs/keypad + event handlers + local storage'
   } else {
     structScore = (doc.querySelector('header') ? 0.3 : 0) + (doc.querySelector('footer') ? 0.3 : 0) + (doc.querySelector('nav, .pad, canvas, input, textarea') ? 0.4 : 0.1)
     structDetail = 'header/footer/nav present'
