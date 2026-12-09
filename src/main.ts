@@ -229,12 +229,7 @@ async function boot(): Promise<void> {
     const target = event.target;
     if (target instanceof Element && target.closest('.combat-hud')) return;
     const rect = appRoot.getBoundingClientRect();
-    const consumed = p3.tap(
-      event.clientX - rect.left,
-      event.clientY - rect.top,
-      rect.width,
-      rect.height,
-    );
+    const consumed = p3.tap(event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height);
     if (consumed) event.preventDefault();
   };
   appRoot.addEventListener('pointerdown', onBuildTap);
