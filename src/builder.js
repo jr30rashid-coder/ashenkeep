@@ -8,6 +8,17 @@ function pickColor(colors, i, fallback) {
   return colors && colors[i] ? colors[i] : fallback
 }
 
+// The preview iframe is sandboxed without allow-same-origin, so a direct
+// localStorage call throws and kills the generated game/app scripts.
+// Rewrite storage access to a safe shim (memory fallback) before previewing.
+export function hardenForSandbox(html) {
+  if (!html || !/localStorage/.test(html)) return html
+  const shim = `<script>window.__LS=(function(){try{var L=window["local"+"Storage"],t="__ca_t";L.setItem(t,"1");L.removeItem(t);return L}catch(e){var m={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(m,k)?m[k]:null},setItem:function(k,v){m[k]=String(v)},removeItem:function(k){delete m[k]}}}})();<\/script>`
+  const body = html.replace(/\blocalStorage\b/g, '__LS')
+  if (/<body[^>]*>/i.test(body)) return body.replace(/<body[^>]*>/i, (m) => m + shim)
+  return shim + body
+}
+
 export function buildOffline(analysis, type, prompt, log) {
   log('🔨 offline builder — generating project…', 'dim')
   const title = analysis.title || 'My Project'
@@ -63,7 +74,7 @@ footer{background:var(--bg);color:#fff;text-align:center;padding:20px;font-size:
 <script>document.querySelectorAll('.btn').forEach(b=>b.onclick=()=>alert('✨ '+(b.textContent||'OK')));</script>
 </body></html>`
   log('  ✓ index.html generated', 'ok')
-  return { files: { 'index.html': html }, entry: 'index.html', engine: 'offline' }
+  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
 }
 
 function buildGame(title, prompt, d, log) {
@@ -112,7 +123,7 @@ cv.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-tx,dy=e.
 reset();
 </script></body></html>`
   log('  ✓ playable snake generated', 'ok')
-  return { files: { 'index.html': html }, entry: 'index.html', engine: 'offline' }
+  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
 }
 
 function game2048(title, d, log) {
@@ -142,7 +153,7 @@ g.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-tx,dy=e.c
 init();
 </script></body></html>`
   log('  ✓ playable 2048 generated', 'ok')
-  return { files: { 'index.html': html }, entry: 'index.html', engine: 'offline' }
+  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
 }
 
 function gameMemory(title, d, log) {
@@ -168,7 +179,7 @@ g.appendChild(c)})}
 init();
 </script></body></html>`
   log('  ✓ playable memory game generated', 'ok')
-  return { files: { 'index.html': html }, entry: 'index.html', engine: 'offline' }
+  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
 }
 
 function buildApp(title, prompt, d, log) {
@@ -205,7 +216,7 @@ inp.onkeydown=e=>{if(e.key==='Enter')document.getElementById('add').click()};
 render();
 </script></body></html>`
   log('  ✓ todo app generated', 'ok')
-  return { files: { 'index.html': html }, entry: 'index.html', engine: 'offline' }
+  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
 }
 
 function appNotes(title, d, log) {
@@ -226,7 +237,7 @@ document.getElementById('add').onclick=()=>{const v=document.getElementById('in'
 render();
 </script></body></html>`
   log('  ✓ notes app generated', 'ok')
-  return { files: { 'index.html': html }, entry: 'index.html', engine: 'offline' }
+  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
 }
 
 function appCalc(title, d, log) {
@@ -260,7 +271,7 @@ function calc(a,b,o){return o==='+'?a+b:o==='−'?a-b:o==='×'?a*b:a/b}
 show();
 </script></body></html>`
   log('  ✓ calculator app generated', 'ok')
-  return { files: { 'index.html': html }, entry: 'index.html', engine: 'offline' }
+  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
 }
 
 // ---------- AI builder ----------
@@ -319,7 +330,7 @@ function extractHtml(text, log) {
   if (start > 0) html = html.slice(start)
   if (!/<!doctype html/i.test(html)) html = '<!doctype html><html><head><meta charset="utf-8"></head><body>' + html + '</body></html>'
   log(`  ✓ AI generated ${html.length} bytes`, 'ok')
-  return { files: { 'index.html': html }, entry: 'index.html', engine: 'ai' }
+  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'ai' }
 }
 
 export async function testConnection(log) {

@@ -112,7 +112,7 @@ async function runFlow() {
       <div class="console" id="console"></div>
       <div id="result"></div>
     </div>`
-  flow.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  try { flow.scrollIntoView({ behavior: 'smooth', block: 'start' }) } catch {}
   const con = document.getElementById('console')
   const log = (msg, cls = '') => {
     const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = msg
