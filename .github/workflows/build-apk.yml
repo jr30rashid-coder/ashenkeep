@@ -64,7 +64,27 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace -PversionCode=${GITHUB_RUN_NUMBER}
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace -PversionCode=${GITHUB_RUN_NUMBER} 2>&1 | tee ../gradle.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            mkdir -p ../apk
+            { echo "gradle exit: $code"; echo; tail -n 150 ../gradle.log; } > ../apk/build-error.txt
+            exit "$code"
+          fi
+
+      # The Actions log endpoint is not always reachable from everywhere; mirror
+      # a failed build log into the repo so the failure is readable from a clone.
+      - name: Publish failure log
+        if: failure()
+        run: |
+          if [ -f apk/build-error.txt ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f apk/build-error.txt
+            git commit -m "chore: CI build failure log [skip ci]" || true
+            git push origin HEAD:"${GITHUB_REF_NAME}" || true
+          fi
 
       - name: Rename APK
         run: |

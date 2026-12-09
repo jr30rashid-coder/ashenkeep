@@ -8,7 +8,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // CI passes -PversionCode=<run number> so each build is a real update
-        versionCode (project.findProperty('versionCode') ?: 1).toInteger()
+        versionCode = (project.findProperty('versionCode') ?: 1).toString().toInteger()
         versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -22,6 +22,7 @@ android {
     // be installed over the previous build. keystore.properties is committed
     // on purpose (it is a shared *development* key, see README).
     def keystorePropsFile = rootProject.file('keystore.properties')
+    def stableSigning = null
     if (keystorePropsFile.exists()) {
         def props = new Properties()
         keystorePropsFile.withInputStream { props.load(it) }
@@ -33,16 +34,17 @@ android {
                 keyPassword props['keyPassword']
             }
         }
+        stableSigning = signingConfigs.findByName('stable')
     }
 
     buildTypes {
         debug {
-            if (keystorePropsFile.exists()) signingConfig signingConfigs.stable
+            if (stableSigning != null) signingConfig = stableSigning
         }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            if (keystorePropsFile.exists()) signingConfig signingConfigs.stable
+            if (stableSigning != null) signingConfig = stableSigning
         }
     }
 }
