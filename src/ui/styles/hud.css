@@ -334,8 +334,9 @@ body[data-direction='rtl'] .p1-hud__actions[hidden],
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 10px;
-  margin-top: 4px;
+  /* Row-gap stays small so the strip keeps its footprint; column gap is the thumb's. */
+  gap: 2px 8px;
+  margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -353,14 +354,25 @@ body[data-direction='rtl'] .p1-hud__actions[hidden],
   text-shadow: 0 0 10px rgb(255 178 71 / 55%);
 }
 
-.combat-hud__speed {
-  /* The strip itself is pointer-events:none so it never eats a tap on the arena;
-     the one interactive control opts back in. */
+/*
+  Interactive HUD controls must respect the 56px tap rule (docs/02 §12), even the ones
+  that look like small chips. The TAP TARGET is 56px; the VISIBLE pill stays 34px tall,
+  because growing the pill itself would make the top strip eat ~20% of a phone screen.
+
+  The extra hit area comes from ::after, which is part of the button for hit-testing, so
+  a thumb landing 10px above the pill still toggles the speed instead of missing it.
+*/
+.combat-hud__speed,
+.combat-hud__rush {
+  position: relative;
   pointer-events: auto;
   touch-action: manipulation;
-  min-height: 28px;
-  min-width: 64px;
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  min-width: 68px;
+  padding: 0 14px;
   border: 0;
   border-radius: 999px;
   font: inherit;
@@ -370,6 +382,15 @@ body[data-direction='rtl'] .p1-hud__actions[hidden],
   box-shadow: 0 0 0 1px rgb(232 193 112 / 26%) inset;
 }
 
+/* The invisible 56px target: 34px pill + 11px of reach above and below. */
+.combat-hud__speed::after,
+.combat-hud__rush::after {
+  content: '';
+  position: absolute;
+  inset: -11px -6px;
+  border-radius: 999px;
+}
+
 .combat-hud__speed[data-on='true'] {
   color: #12101a;
   background: linear-gradient(90deg, #ffb347, #ff6a1f);
@@ -377,16 +398,7 @@ body[data-direction='rtl'] .p1-hud__actions[hidden],
 }
 
 .combat-hud__rush {
-  pointer-events: auto;
-  touch-action: manipulation;
-  min-height: 28px;
-  padding: 4px 12px;
-  border: 0;
-  border-radius: 999px;
-  font: inherit;
-  font-weight: 700;
   color: var(--color-gold);
-  background: rgb(18 16 26 / 78%);
   box-shadow: 0 0 0 1px rgb(232 193 112 / 40%) inset;
 }
 

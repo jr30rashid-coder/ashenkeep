@@ -76,7 +76,17 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   speedButton.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     event.stopPropagation();
-    options.onToggleSpeed?.();
+    // HUD callbacks live INSIDE the pointer-event chain. If one throws, the browser
+    // reports an unhandled error on every tap and the frame loop's error surface is
+    // polluted; a defensive boundary keeps a cosmetic bug from looking like a crash.
+    try {
+      options.onToggleSpeed?.();
+    } catch (error) {
+      console.error('[hud] speed toggle failed', error);
+    }
+    // The label is repainted on the next HUD tick, but give immediate feedback so the
+    // button never looks dead if the sim is paused.
+    speedButton.dataset['on'] = speedButton.dataset['on'] === 'true' ? 'false' : 'true';
   });
   const rushButton = document.createElement('button');
   rushButton.type = 'button';
@@ -84,7 +94,11 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   rushButton.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     event.stopPropagation();
-    options.onRush?.();
+    try {
+      options.onRush?.();
+    } catch (error) {
+      console.error('[hud] rush failed', error);
+    }
   });
   const nextWave = document.createElement('span');
   nextWave.className = 'combat-hud__next';

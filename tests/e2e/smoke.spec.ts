@@ -191,7 +191,16 @@ test.describe('ASHENKEEP P1 boot', () => {
     const speed = page.locator('.combat-hud__speed');
     await expect(speed).toBeVisible();
     const speedBox = await speed.boundingBox();
-    expect(speedBox?.height ?? 0).toBeGreaterThanOrEqual(28);
+    const speedX = (speedBox?.x ?? 0) + (speedBox?.width ?? 0) / 2;
+    const speedY = (speedBox?.y ?? 0) + (speedBox?.height ?? 0) / 2;
+    // The PILL is compact (34px). The TAP TARGET is 56px via ::after — assert that by
+    // hit-testing 10px above the pill, which is where a real thumb lands.
+    expect(speedBox?.height ?? 0).toBeGreaterThanOrEqual(34);
+    const hitAbove = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className ?? '', {
+      x: speedX,
+      y: speedY - (speedBox?.height ?? 34) / 2 - 9,
+    });
+    expect(hitAbove).toContain('combat-hud__speed');
     // The HUD strip is pointer-events:none (it would otherwise eat every tap on the
     // arena), so the one interactive control opts back in. Without this the speed
     // toggle is visible but dead — exactly what a real thumb would report.
@@ -199,10 +208,7 @@ test.describe('ASHENKEEP P1 boot', () => {
     expect(pointer).toBe('auto');
     // Click the real coordinates (not the element's DOM click) so hit-testing has to
     // succeed: this is the same path a finger takes through the pointer-event chain.
-    await page.mouse.click(
-      (speedBox?.x ?? 0) + (speedBox?.width ?? 0) / 2,
-      (speedBox?.y ?? 0) + (speedBox?.height ?? 0) / 2,
-    );
+    await page.mouse.click(speedX, speedY);
     await expect(speed).toHaveAttribute('data-on', 'true');
 
     expect(pageErrors).toEqual([]);
