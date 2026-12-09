@@ -41,6 +41,8 @@ function boot({ quotaFail = 0 } = {}) {
     }
   }
 
+  window.URL.createObjectURL = () => 'blob:test'
+  window.URL.revokeObjectURL = () => {}
   window.eval(code)
   return window
 }
@@ -57,13 +59,36 @@ async function runFlow(w, { type = 'website', target = 'متجر', prompt = 'م�
   await wait(2500)
 }
 
-test('boots in Arabic RTL with the four screens', () => {
+test('boots in Arabic RTL with all five screens', () => {
   const w = boot()
   assert.equal(w.document.documentElement.dir, 'rtl')
   assert.equal(w.document.documentElement.lang, 'ar')
   assert.match(text(w, '.topbar h1'), /Craft Anything/)
-  assert.equal(w.document.querySelectorAll('.nav button').length, 4)
+  const tabs = [...w.document.querySelectorAll('.nav button')].map((b) => b.dataset.p)
+  assert.deepEqual(tabs, ['make', 'import', 'projects', 'tools', 'settings'])
   assert.equal(w.document.querySelectorAll('.type-btn').length, 4)
+})
+
+test('export sheet offers the four output formats', async () => {
+  const w = boot()
+  await runFlow(w)
+  $(w, '#rExport').click()
+  const items = [...w.document.querySelectorAll('.export-item')].map((b) => b.dataset.export)
+  assert.deepEqual(items, ['zip', 'html', 'pwa', 'android'])
+  w.document.querySelector('.overlay [data-close]').click()
+  assert.equal($(w, '.overlay'), null)
+})
+
+test('result tabs switch between preview, code and report', async () => {
+  const w = boot()
+  await runFlow(w)
+  assert.ok($(w, '#frame'), 'preview iframe is the default tab')
+  w.document.querySelector('[data-tab="code"]').click()
+  assert.ok($(w, 'pre.code code').textContent.length > 200, 'code tab shows the generated html')
+  w.document.querySelector('[data-tab="report"]').click()
+  assert.ok(w.document.querySelectorAll('.check-item').length > 0, 'report tab lists checks')
+  w.document.querySelector('[data-tab="preview"]').click()
+  assert.ok($(w, '#frame'))
 })
 
 test('language toggle switches direction and strings', () => {

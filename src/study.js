@@ -74,8 +74,8 @@ function analyseHtml(html, url, mode) {
 
   // Fonts
   const fontSet = new Set()
-  for (const m of html.match(/font-family\s*:\s*([^;}"']+)/gi) || []) {
-    const f = m.replace(/font-family\s*:\s*/i, '').trim().slice(0, 60)
+  for (const m of html.match(/font-family\s*:\s*([^;}]+)/gi) || []) {
+    const f = m.replace(/font-family\s*:\s*/i, '').replace(/["']/g, '').trim().slice(0, 60)
     if (f) fontSet.add(f)
   }
   for (const l of doc.querySelectorAll('link[href*="fonts.googleapis"]')) fontSet.add(l.getAttribute('href').slice(0, 80))
