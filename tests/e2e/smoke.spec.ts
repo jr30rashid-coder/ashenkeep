@@ -77,8 +77,9 @@ test.describe('ASHENKEEP P1 boot', () => {
     // P3: Nova is a launchable skill and P3 forbids it, so its placeholder button must
     // not be on screen. The fps/quality chips are diagnostics and must stay hidden too
     // (they used to cover the combat strip — see tests/unit/hud-layout.test.ts).
-    await expect(page.locator('.p1-hud__button--nova')).toHaveCount(0);
-    await expect(page.locator('.p1-hud__bar')).toHaveCount(0);
+    // `hidden`, not absent: both are kept in the DOM for P4/P5 but must not RENDER.
+    await expect(page.locator('.p1-hud__button--nova')).toBeHidden();
+    await expect(page.locator('.p1-hud__bar')).toBeHidden();
 
     // And the combat strip must be the topmost thing in the top-right corner: the
     // warden's health bar has to be readable, not covered by a debug chip.
