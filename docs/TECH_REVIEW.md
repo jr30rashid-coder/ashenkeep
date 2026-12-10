@@ -163,3 +163,29 @@ npm run cap:apk          # يتطلب JDK 17+ و Android SDK
 # التحقق من التوقيع داخل APK
 unzip -p apk/craft-anything-android.apk META-INF/CERT.RSA | openssl pkcs7 -inform DER -print_certs -noout | head
 ```
+
+---
+
+## 8. ملحق — مولّد APK داخل الهاتف (v1.3.0، تجريبي)
+
+أُضيف بعد المراجعة بناءً على طلب المستخدم: تحويل النتيجة إلى APK دون مغادرة الهاتف.
+
+**الكيفية:** قالب `shell/` (WebView واحد، `targetSdk 29`) يُبنى في CI ويُشحن داخل التطبيق
+كـ `public/shell.apk`. عند التصدير: يُستبدل `assets/www/index.html`، تُحذف `META-INF`
+القديمة، ثم يُوقَّع الأرشيف من جديد (MANIFEST.MF → CERT.SF → CERT.RSA) بمفتاح
+RSA 2048 يُولَّد على الجهاز ويُحفظ محليًا.
+
+**ما تم التحقق منه آليًا:**
+
+| الفحص | النتيجة |
+|---|---|
+| سلسلة البصمات (ملفات ↔ MANIFEST ↔ SF) | ✅ لا اختلافات |
+| توقيع PKCS#7 على CERT.SF | ✅ `openssl cms -verify` → *CMS Verification successful* |
+| شهادة X.509 المولّدة | ✅ تُقرأ بـ openssl (CN=Craft Player، صلاحية 10 سنوات) |
+| سلامة الأرشيف | ✅ `unzip -t` بلا أخطاء |
+| بقاء `AndroidManifest.xml` و`classes.dex` و`resources.arsc` | ✅ كما هي، والحزمة `ai.storyteller.player` محفوظة |
+| الاستبدال في حالة غياب WebCrypto | ✅ رسالة واضحة بدل تعطّل |
+
+**مخاطر متبقية (لهذا وُسم بـ«تجريبي»):** لم يُختبر التثبيت على جهاز حقيقي؛ توقيع v1 فقط؛
+معرّف الحزمة ثابت لكل الألعاب؛ وحجم القالب صغير جدًا (لا موارد إضافية).
+المسار المضمون يبقى «مشروع أندرويد» القابل للبناء على GitHub.

@@ -79,6 +79,17 @@ test('export sheet offers every output format', async () => {
   assert.equal($(w, '.overlay'), null)
 })
 
+test('APK export degrades gracefully where WebCrypto is unavailable', async () => {
+  const w = boot()
+  await runFlow(w)
+  $(w, '#rExport').click()
+  w.document.querySelector('[data-export="apk"]').click()
+  await wait(150)
+  const status = text(w, '#exportStatus')
+  assert.ok(status.length > 0, 'the sheet explains what happened instead of failing silently')
+  assert.ok(w.document.querySelector('.toast'), 'a toast surfaces the error')
+})
+
 test('result tabs switch between preview, code and report', async () => {
   const w = boot()
   await runFlow(w)
