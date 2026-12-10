@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+
+// The shell is intentionally tiny: one WebView that loads assets/www/index.html.
+// It targets API 29 on purpose — Android 11+ refuses v1-only signatures for
+// apps targeting 30+, and this shell is re-signed on the phone (see src/apksign.js).
+android {
+    namespace 'ai.storyteller.player'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'ai.storyteller.player'
+        minSdk 22
+        targetSdk 29
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

@@ -84,3 +84,77 @@ test('exported project can be rebuilt as a zip blob', async () => {
   const reopened = await JSZip.loadAsync(buffer)
   assert.ok(Object.keys(reopened.files).length > 8)
 })
+
+/* ------------------------- on-device APK packaging ------------------------ */
+
+import { generateKeyPair, verifyJarSignature } from '../src/apksign.js'
+import { buildSignedApk } from '../src/exporters.js'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+async function fakeShell() {
+  const zip = new JSZip()
+  zip.file('AndroidManifest.xml', new Uint8Array([3, 0, 8, 0, 1, 2]))   // pretend binary AXML
+  zip.file('classes.dex', new Uint8Array([100, 101, 120, 10, 48, 51, 53]))
+  zip.file('resources.arsc', new Uint8Array([2, 0, 12, 0]))
+  zip.file('assets/www/index.html', '<h1>placeholder</h1>')
+  zip.file('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\n')
+  zip.file('META-INF/CERT.RSA', new Uint8Array([1, 2, 3]))
+  zip.file('META-INF/CERT.SF', new Uint8Array([4, 5, 6]))
+  return zip.generateAsync({ type: 'nodebuffer' })
+}
+
+test('signed APK keeps the shell, swaps the entry page and strips old signatures', async () => {
+  const shell = await fakeShell()
+  const keyPair = await generateKeyPair()
+  const blob = await buildSignedApk({ build, title: 'Neon Snake', keyPair, shellBuffer: shell.toArrayBuffer ? shell.toArrayBuffer() : shell })
+
+  const apk = await JSZip.loadAsync(await blob.arrayBuffer())
+  const paths = Object.keys(apk.files)
+  assert.ok(paths.includes('AndroidManifest.xml'), 'manifest preserved')
+  assert.ok(paths.includes('classes.dex'), 'dex preserved')
+  assert.ok(paths.includes('META-INF/MANIFEST.MF') && paths.includes('META-INF/CERT.SF') && paths.includes('META-INF/CERT.RSA'), 'signature files written')
+
+  const entry = await apk.file('assets/www/index.html').async('text')
+  assert.match(entry, /Neon Snake/)
+  assert.ok(!/placeholder/.test(entry), 'shell placeholder replaced')
+  assert.ok(!/CERT\.RSA/.test(await apk.file('META-INF/MANIFEST.MF').async('text')), 'META-INF is not itself listed in the manifest')
+
+  // manifest digests must match the packaged bytes
+  const files = {}
+  for (const [p, entryFile] of Object.entries(apk.files)) {
+    if (entryFile.dir || /^META-INF\//i.test(p)) continue
+    files[p] = await entryFile.async('uint8array')
+  }
+  const sigFiles = {
+    'META-INF/MANIFEST.MF': await apk.file('META-INF/MANIFEST.MF').async('uint8array'),
+    'META-INF/CERT.SF': await apk.file('META-INF/CERT.SF').async('uint8array'),
+    'META-INF/CERT.RSA': await apk.file('META-INF/CERT.RSA').async('uint8array'),
+  }
+  const problems = await verifyJarSignature(files, { ...sigFiles, 'META-INF/CERT.RSA': sigFiles['META-INF/CERT.RSA'] })
+  assert.deepEqual(problems, [])
+})
+
+test('PKCS#7 signature verifies with openssl when available', async () => {
+  const shell = await fakeShell()
+  const keyPair = await generateKeyPair()
+  const blob = await buildSignedApk({ build, title: 'OpenSSL Check', keyPair, shellBuffer: shell })
+  const apk = await JSZip.loadAsync(await blob.arrayBuffer())
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apk-'))
+  fs.writeFileSync(path.join(dir, 'CERT.RSA'), Buffer.from(await apk.file('META-INF/CERT.RSA').async('uint8array')))
+  fs.writeFileSync(path.join(dir, 'CERT.SF'), Buffer.from(await apk.file('META-INF/CERT.SF').async('uint8array')))
+  try {
+    execFileSync('openssl', ['version'], { stdio: 'ignore' })
+  } catch {
+    return // openssl not installed; the digest chain above still covers us
+  }
+  const out = execFileSync('openssl', ['cms', '-verify', '-binary', '-inform', 'DER',
+    '-in', path.join(dir, 'CERT.RSA'), '-content', path.join(dir, 'CERT.SF'), '-noverify', '-out', '/dev/null'],
+  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  void out
+  const certs = execFileSync('openssl', ['pkcs7', '-inform', 'DER', '-in', path.join(dir, 'CERT.RSA'), '-print_certs'],
+    { encoding: 'utf8' })
+  assert.match(certs, /Craft Player/, 'self-signed certificate is embedded')
+})

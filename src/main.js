@@ -8,7 +8,9 @@ import { getSettings, saveSettings, PROVIDERS, listProjects, saveProject, getPro
 import { isNative, saveFile, shareText, copyText, onNativeBack } from './platform.js'
 import JSZip from 'jszip'
 import { readArchive, analyseArchive, ImportError } from './import.js'
-import { buildPwaBundle, buildAndroidProject, zipBlob, projectFileName, singleFileHtml } from './exporters.js'
+import { buildPwaBundle, buildAndroidProject, buildSignedApk, zipBlob, projectFileName, singleFileHtml } from './exporters.js'
+import { loadOrCreateKey } from './apksign.js'
+import { ShellMissing } from './shell.js'
 
 const app = document.getElementById('app')
 
@@ -518,6 +520,10 @@ function openExportSheet(cur) {
         <span class="ex-ic">🤖</span>
         <span class="grow"><b>${esc(t('exportAndroid'))}</b><span class="small">${esc(t('exportAndroidD'))}</span></span>
       </button>
+      <button class="export-item" data-export="apk">
+        <span class="ex-ic">📱</span>
+        <span class="grow"><b>${esc(t('exportApk'))} <span class="chip" style="vertical-align:middle">${esc(t('experimental'))}</span></b><span class="small">${esc(t('exportApkD'))}</span></span>
+      </button>
     </div>
     <div id="exportStatus" class="status-line"></div>`)
 
@@ -538,14 +544,34 @@ function openExportSheet(cur) {
         const zip = await buildPwaBundle({ build: cur.build, title: project.title, colors: cur.analysis?.colors || [] })
         await saveBlob(await zipBlob(zip), projectFileName(project.title, 'pwa'), cur.project.title)
         status.textContent = t('pwaHint')
+      } else if (kind === 'apk') {
+        status.textContent = t('analyzing')
+        const key = await loadOrCreateKey((m) => { status.textContent = m })
+        const blob = await buildSignedApk({
+          build: cur.build,
+          title: project.title,
+          keyPair: key,
+          log: (m) => { status.textContent = m },
+        })
+        await saveBlob(blob, projectFileName(project.title, 'apk').replace(/\.zip$/, '.apk'), project.title)
+        toast(t('apkBuilt'), 'ok')
+        status.textContent = t('apkHint') + ' ' + t('apkSamePkg')
       } else if (kind === 'android') {
         const zip = await buildAndroidProject({ build: cur.build, title: project.title, colors: cur.analysis?.colors || [] })
         await saveBlob(await zipBlob(zip), projectFileName(project.title, 'android'), cur.project.title)
         status.textContent = t('androidHint')
       }
     } catch (e) {
-      status.textContent = t('saveFailed') + ' — ' + e.message
-      toast(t('saveFailed'), 'err')
+      if (e instanceof ShellMissing || e.code === 'SHELL_MISSING') {
+        status.textContent = t('errShell')
+        toast(t('errShell'), 'err')
+      } else if (/WebCrypto|crypto/i.test(e.message)) {
+        status.textContent = t('apkFailed') + ' — ' + e.message
+        toast(t('apkFailed'), 'err')
+      } else {
+        status.textContent = t('apkFailed') + ' — ' + e.message
+        toast(t('apkFailed'), 'err')
+      }
     } finally {
       b.disabled = false
     }

@@ -61,6 +61,11 @@ export const STR = {
     exportPwa: 'تطبيق قابل للتثبيت (PWA)', exportPwaD: 'ثبّته على الشاشة الرئيسية بأيقونة — بلا بناء',
     exportAndroid: 'مشروع أندرويد → APK', exportAndroidD: 'مشروع Gradle كامل + بناء تلقائي على GitHub',
     export: 'تصدير', builtIn: 'جاهز',
+    exportApk: 'APK مباشر على الهاتف', exportApkD: 'قالب محزوم + توقيع على جهازك — تجريبي',
+    experimental: 'تجريبي', apkHint: 'إن رفض الهاتف التثبيت، استخدم «مشروع أندرويد» — فهو مسار مضمون.',
+    apkSamePkg: 'ملاحظة: كل لعبة تُثبَّت باسم التطبيق نفسه؛ لعبة جديدة تستبدل السابقة.',
+    signingKey: 'مفتاح التوقيع على الجهاز', apkFailed: 'تعذّر إنشاء APK', errShell: 'هذه النسخة لا تحتوي قالب APK',
+    apkBuilt: 'تم إنشاء APK — اختر مكان الحفظ',
     pwaHint: 'لفتحه: ارفع المجلد على أي استضافة أو افتحه من متصفح الهاتف ← «إضافة إلى الشاشة الرئيسية».',
     androidHint: 'ارفع المجلد إلى GitHub وشغّل Workflow «Build APK» — تحصل على APK في دقيقتين.',
     // UI
@@ -163,6 +168,11 @@ export const STR = {
     exportPwa: 'Installable app (PWA)', exportPwaD: 'Add to home screen with an icon — no build',
     exportAndroid: 'Android project → APK', exportAndroidD: 'Full Gradle project + GitHub build workflow',
     export: 'Export', builtIn: 'ready',
+    exportApk: 'APK directly on the phone', exportApkD: 'Bundled shell + on-device signing — experimental',
+    experimental: 'experimental', apkHint: 'If the phone refuses to install it, use “Android project” — that path is guaranteed.',
+    apkSamePkg: 'Note: every app installs under the same package id; a new game replaces the previous one.',
+    signingKey: 'On-device signing key', apkFailed: 'Could not build the APK', errShell: 'This build has no bundled APK shell',
+    apkBuilt: 'APK created — choose where to save it',
     pwaHint: 'To open it: host the folder anywhere or open it in a phone browser → “Add to Home screen”.',
     androidHint: 'Push the folder to GitHub and run the “Build APK” workflow — an APK in about two minutes.',
     // UI

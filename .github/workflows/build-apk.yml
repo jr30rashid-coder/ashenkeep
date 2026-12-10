@@ -48,8 +48,27 @@ jobs:
             'keyAlias=craft-anything' \
             'keyPassword=craftanything' > android/keystore.properties
 
+      - name: Set up Gradle (for the player shell)
+        uses: gradle/actions/setup-gradle@v3
+
       - name: Install dependencies
         run: npm ci
+
+      # The phone builds APKs by repackaging this shell, so it has to be fresh
+      # and inside public/ before the web bundle is created.
+      - name: Build player shell APK
+        run: |
+          set +e
+          gradle -p shell :app:assembleDebug --no-daemon 2>&1 | tee shell-build.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            mkdir -p apk
+            { echo "shell gradle exit: $code"; tail -n 120 shell-build.log; } > apk/shell-error.txt
+            exit "$code"
+          fi
+          mkdir -p public
+          cp shell/app/build/outputs/apk/debug/app-debug.apk public/shell.apk
+          ls -lh public/shell.apk
 
       - name: Test
         run: npm test
@@ -81,10 +100,10 @@ jobs:
       - name: Publish failure log
         if: failure()
         run: |
-          if [ -f apk/build-error.txt ]; then
+          if [ -f apk/build-error.txt ] || [ -f apk/shell-error.txt ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -f apk/build-error.txt
+            git add -f apk/build-error.txt apk/shell-error.txt 2>/dev/null || true
             git commit -m "chore: CI build failure log [skip ci]" || true
             git push origin HEAD:"${GITHUB_REF_NAME}" || true
           fi
@@ -109,7 +128,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           mkdir -p apk
           cp output/craft-anything-android.apk apk/craft-anything-android.apk
-          git add -f apk/craft-anything-android.apk keystore/craft-anything.jks
+          git add -f apk/craft-anything-android.apk keystore/craft-anything.jks public/shell.apk
           if git diff --cached --quiet; then echo "APK unchanged"; exit 0; fi
           git commit -m "chore: update prebuilt APK [skip ci]"
           git push origin HEAD:"${GITHUB_REF_NAME}"

@@ -1,6 +1,8 @@
 // Export targets: single HTML file, installable PWA bundle, and a complete
 // Android (Gradle) project that produces a real APK in one CI run.
 import JSZip from 'jszip'
+import { signJar } from './apksign.js'
+import { loadShellApk } from './shell.js'
 
 const safe = (s, fallback = 'project') =>
   (String(s || '').trim().replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || fallback)
@@ -288,6 +290,46 @@ gradle :app:assembleDebug
 - **الأيقونة**: \`app/src/main/res/mipmap-xxxhdpi/ic_launcher.png\`
 `)
   return zip
+}
+
+/**
+ * Experimental on-device APK: repackage the bundled shell with the generated
+ * page as its entry asset, then JAR-sign it with a key that lives on this
+ * device. Android accepts v1-only signatures while targetSdk <= 29, which is
+ * what the shell declares.
+ *
+ * Pass `shellBuffer` in tests; the app loads the shell from the bundle.
+ */
+export async function buildSignedApk({ build, title, keyPair, shellBuffer, log = () => {} }) {
+  const shell = shellBuffer || await loadShellApk()
+  const source = await JSZip.loadAsync(shell)
+
+  const files = {}
+  for (const [path, entry] of Object.entries(source.files)) {
+    if (entry.dir) continue
+    if (/^META-INF\//i.test(path)) continue          // old signature is dropped
+    if (path === 'assets/www/index.html') continue   // replaced below
+    files[path] = await entry.async('uint8array')
+  }
+  if (!files['AndroidManifest.xml']) throw new Error('SHELL_INVALID')
+
+  files['assets/www/index.html'] = new TextEncoder().encode(singleFileHtml(build, title))
+  log(`📦 repackaged ${Object.keys(files).length} shell entries`, 'dim')
+
+  const signature = await signJar(files, keyPair, { cn: 'Craft Player' })
+  log('✍️ signed (JAR v1)', 'dim')
+
+  const out = new JSZip()
+  for (const [path, bytes] of Object.entries(files)) {
+    // Keep the parts the package manager reads directly uncompressed.
+    const store = /^(AndroidManifest\.xml|resources\.arsc|classes\d*\.dex)$/.test(path)
+    out.file(path, bytes, { binary: true, compression: store ? 'STORE' : 'DEFLATE' })
+  }
+  for (const [path, bytes] of Object.entries(signature)) {
+    if (path === 'certificate') continue
+    out.file(path, bytes, { binary: true, compression: 'DEFLATE' })
+  }
+  return out.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } })
 }
 
 export async function zipBlob(zip) {

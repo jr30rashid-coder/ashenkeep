@@ -69,12 +69,12 @@ test('boots in Arabic RTL with all five screens', () => {
   assert.equal(w.document.querySelectorAll('.type-btn').length, 4)
 })
 
-test('export sheet offers the four output formats', async () => {
+test('export sheet offers every output format', async () => {
   const w = boot()
   await runFlow(w)
   $(w, '#rExport').click()
   const items = [...w.document.querySelectorAll('.export-item')].map((b) => b.dataset.export)
-  assert.deepEqual(items, ['zip', 'html', 'pwa', 'android'])
+  assert.deepEqual(items, ['zip', 'html', 'pwa', 'android', 'apk'])
   w.document.querySelector('.overlay [data-close]').click()
   assert.equal($(w, '.overlay'), null)
 })
