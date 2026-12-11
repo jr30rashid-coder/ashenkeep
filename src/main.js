@@ -537,8 +537,7 @@ function openExportSheet(cur) {
       else if (kind === 'html') {
         const html = singleFileHtml(cur.build, project.title)
         const blob = new Blob([html], { type: 'text/html' })
-        const res = await saveFile({ blob, filename: `${project.title.slice(0, 30) || 'app'}.html`, mime: 'text/html', title: project.title })
-        toast(res.native ? t('savedNative') : t('downloaded'), 'ok')
+        await saveBlob(blob, `${project.title.slice(0, 30) || 'app'}.html`, project.title, 'text/html')
         status.textContent = ''
       } else if (kind === 'pwa') {
         const zip = await buildPwaBundle({ build: cur.build, title: project.title, colors: cur.analysis?.colors || [] })
@@ -553,9 +552,8 @@ function openExportSheet(cur) {
           keyPair: key,
           log: (m) => { status.textContent = m },
         })
-        await saveBlob(blob, projectFileName(project.title, 'apk').replace(/\.zip$/, '.apk'), project.title)
-        toast(t('apkBuilt'), 'ok')
-        status.textContent = t('apkHint') + ' ' + t('apkSamePkg')
+        const apkRes = await saveBlob(blob, projectFileName(project.title, 'apk').replace(/\.zip$/, '.apk'), project.title, 'application/vnd.android.package-archive')
+        status.textContent = (apkRes.native ? t('saveWhere') + ' · ' : '') + t('apkHint') + ' ' + t('apkSamePkg')
       } else if (kind === 'android') {
         const zip = await buildAndroidProject({ build: cur.build, title: project.title, colors: cur.analysis?.colors || [] })
         await saveBlob(await zipBlob(zip), projectFileName(project.title, 'android'), cur.project.title)
@@ -565,6 +563,9 @@ function openExportSheet(cur) {
       if (e instanceof ShellMissing || e.code === 'SHELL_MISSING') {
         status.textContent = t('errShell')
         toast(t('errShell'), 'err')
+      } else if (e.code === 'SAVE_FAILED') {
+        status.textContent = t('saveFailed') + ' — ' + e.message
+        toast(t('saveFailed'), 'err')
       } else if (/WebCrypto|crypto/i.test(e.message)) {
         status.textContent = t('apkFailed') + ' — ' + e.message
         toast(t('apkFailed'), 'err')
@@ -578,9 +579,11 @@ function openExportSheet(cur) {
   }))
 }
 
-async function saveBlob(blob, filename, title) {
-  const res = await saveFile({ blob, filename, mime: 'application/zip', title })
-  toast(res.native ? t('savedNative') : t('downloaded'), 'ok')
+async function saveBlob(blob, filename, title, mime = 'application/zip') {
+  const res = await saveFile({ blob, filename, mime, title })
+  if (!res.native) toast(t('downloaded'), 'ok')
+  else if (res.via === 'downloads') toast(t('savedDownloads'), 'ok')
+  else toast(t('savedShare'), 'ok')
   return res
 }
 

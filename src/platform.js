@@ -2,22 +2,20 @@
 // Android WebView. Several web APIs silently do nothing there — <a download> with
 // a blob URL, window.open(), navigator.share, navigator.clipboard — so every one
 // of them goes through this module with a native path and a web fallback.
+//
+// IMPORTANT: Capacitor plugins must be imported statically. A dynamic
+// `import('@capacitor/filesystem')` inside a bundled WebView cannot resolve a
+// bare specifier, so it throws at runtime and every export silently failed.
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Filesystem, Directory } from '@capacitor/filesystem'
+import { Share } from '@capacitor/share'
+import { App as NativeApp } from '@capacitor/app'
 
-export const isNative = () =>
-  !!(typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())
+// Native plugin (android/.../SaveFilePlugin.java): writes straight into the
+// public Downloads folder through MediaStore — no share sheet, no permissions.
+const SaveFile = registerPlugin('SaveFile')
 
-const NATIVE_APIS = () => !!(window.Capacitor && window.Capacitor.Plugins)
-
-async function nativePlugin(name) {
-  if (!isNative()) return null
-  if (NATIVE_APIS() && window.Capacitor.Plugins[name]) return window.Capacitor.Plugins[name]
-  try {
-    const mod = await import(/* @vite-ignore */ `@capacitor/${name.toLowerCase()}`)
-    return mod[name] || mod.default || null
-  } catch {
-    return null
-  }
-}
+export const isNative = () => !!(Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform())
 
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -28,61 +26,87 @@ function blobToBase64(blob) {
   })
 }
 
+function webDownload(blob, filename) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+}
+
 /**
  * Save a generated file on the device.
- * Native: write into the app cache and open the Android share sheet so the user
- * can save it to Files/Drive or send it. Web: normal download link.
- * Returns { ok, native, uri }
+ * Native: 1) SaveFile plugin → public Downloads/Craft Anything (visible in Files)
+ *         2) Filesystem cache + Android share sheet (older devices / older APKs)
+ * Web:    normal download link.
+ * Returns { ok, native, location, uri, via }
  */
 export async function saveFile({ blob, filename, mime, title }) {
   if (!isNative()) {
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = filename
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000)
-    return { ok: true, native: false }
+    webDownload(blob, filename)
+    return { ok: true, native: false, location: 'download', via: 'browser' }
   }
 
-  const Filesystem = await nativePlugin('filesystem')
-  const Share = await nativePlugin('share')
-  if (!Filesystem) throw new Error('Filesystem plugin unavailable')
+  const base64 = await blobToBase64(blob)
+  const errors = []
 
-  const data = await blobToBase64(blob)
-  const { uri } = await Filesystem.writeFile({
-    path: filename,
-    data,
-    directory: 'CACHE',
-    recursive: true,
-  })
+  // 1. Direct write into Downloads (Android 10+).
+  try {
+    const res = await SaveFile.save({
+      name: filename,
+      mime: mime || blob.type || 'application/octet-stream',
+      data: base64,
+    })
+    return {
+      ok: true,
+      native: true,
+      via: 'downloads',
+      location: (res && res.path) || 'Downloads/Craft Anything',
+      uri: res && res.uri,
+    }
+  } catch (e) {
+    errors.push('downloads: ' + ((e && e.message) || e))
+  }
 
-  if (Share) {
+  // 2. Cache + share sheet.
+  try {
+    const { uri } = await Filesystem.writeFile({
+      path: filename,
+      data: base64,
+      directory: Directory.Cache,
+      recursive: true,
+    })
     try {
       await Share.share({ title: title || filename, files: [uri] })
-      return { ok: true, native: true, uri }
     } catch (e) {
-      // user dismissed the sheet — the file is still written to cache
-      if (/cancel/i.test(String(e && e.message))) return { ok: true, native: true, uri, cancelled: true }
-      throw e
+      // User dismissed the sheet — the file is still on the device cache.
+      if (!/cancel/i.test(String((e && e.message) || e))) errors.push('share: ' + ((e && e.message) || e))
     }
+    return { ok: true, native: true, via: 'share', uri }
+  } catch (e) {
+    errors.push('cache: ' + ((e && e.message) || e))
   }
-  return { ok: true, native: true, uri }
+
+  const err = new Error(errors.join(' | '))
+  err.code = 'SAVE_FAILED'
+  throw err
 }
 
 /** Share text/link. Native uses the share sheet; web falls back to clipboard. */
 export async function shareText({ title, text, url }) {
   if (isNative()) {
-    const Share = await nativePlugin('share')
-    if (Share) {
+    try {
       await Share.share({ title, text: [text, url].filter(Boolean).join('\n'), dialogTitle: title })
       return 'shared'
-    }
+    } catch { /* fall through to clipboard */ }
   }
-  if (navigator.share) {
-    await navigator.share({ title, text, url })
-    return 'shared'
+  if (!isNative() && navigator.share) {
+    try {
+      await navigator.share({ title, text, url })
+      return 'shared'
+    } catch { /* dismissed */ }
   }
   const ok = await copyText(url || text || '')
   return ok ? 'copied' : 'failed'
@@ -115,8 +139,18 @@ export async function copyText(text) {
 /** Keep the hardware back button from dumping the user out of the app. */
 export async function onNativeBack(handler) {
   if (!isNative()) return () => {}
-  const App = await nativePlugin('app')
-  if (!App || !App.addListener) return () => {}
-  const handle = await App.addListener('backButton', handler)
-  return () => { try { handle && handle.remove && handle.remove() } catch { /* ignore */ } }
+  try {
+    const handle = await NativeApp.addListener('backButton', handler)
+    return () => { try { handle && handle.remove && handle.remove() } catch { /* ignore */ } }
+  } catch {
+    return () => {}
+  }
+}
+
+/** Diagnostics used by the settings screen: what the native bridge actually has. */
+export function platformReport() {
+  return {
+    native: isNative(),
+    plugins: (Capacitor && Capacitor.Plugins && Object.keys(Capacitor.Plugins)) || [],
+  }
 }

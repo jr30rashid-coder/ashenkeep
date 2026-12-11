@@ -1,5 +1,6 @@
 // Build phase: offline built-in builder (works with no key) + AI API builder.
 import { getSettings, PROVIDERS } from './storage.js'
+import { ENGINES, matchEngine } from './engines.js'
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -78,111 +79,11 @@ footer{background:var(--bg);color:#fff;text-align:center;padding:20px;font-size:
 }
 
 function buildGame(title, prompt, d, log) {
-  const p = (prompt || '').toLowerCase()
-  if (p.includes('2048') || p.includes('٢٠٤٨')) { log('  → game: 2048', 'dim'); return game2048(title, d, log) }
-  if (p.includes('memory') || p.includes('ذاكرة') || p.includes('أزواج')) { log('  → game: memory', 'dim'); return gameMemory(title, d, log) }
-  log('  → game: snake (default)', 'dim')
-  return gameSnake(title, d, log)
-}
-
-function gameSnake(title, d, log) {
-  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title><style>
-body{margin:0;font-family:${esc(d.font)};background:${esc(d.c0)};color:#fff;text-align:center;padding:16px}
-h1{margin:8px 0}canvas{background:#0f1a30;border:2px solid ${esc(d.c1)};border-radius:12px;max-width:92vw;touch-action:none}
-.hud{display:flex;gap:14px;justify-content:center;font-weight:800;margin:10px 0}
-.pad{display:grid;grid-template-columns:repeat(3,64px);gap:8px;justify-content:center;margin-top:12px}
-.pad button{height:56px;border-radius:12px;border:1px solid ${esc(d.c1)};background:#13203a;color:#fff;font-size:22px}
-button.big{background:${esc(d.c1)};color:#fff;border:0;border-radius:10px;padding:12px 26px;font-weight:900;font-size:16px}
-</style></head><body>
-<h1>🐍 ${esc(title)}</h1>
-<div class="hud"><span>النقاط: <b id="s">0</b></span><span>الأفضل: <b id="b">0</b></span></div>
-<canvas id="c" width="360" height="360"></canvas>
-<div><button class="big" id="start">▶ ابدأ</button></div>
-<div class="pad"><span></span><button data-d="0,-1">▲</button><span></span><button data-d="-1,0">◀</button><button data-d="0,1">▼</button><button data-d="1,0">▶</button></div>
-<p style="opacity:.7;font-size:13px">الأسهم أو الأزرار للتحكم · المسح للتحرك</p>
-<script>
-const cv=document.getElementById('c'),x=cv.getContext('2d'),N=18,cell=20;
-let snake,dir,food,score,best=+localStorage.getItem('snake_best')||0,run=false,timer;
-document.getElementById('b').textContent=best;
-function reset(){snake=[{x:9,y:9},{x:8,y:9},{x:7,y:9}];dir={x:1,y:0};score=0;place();draw();upd()}
-function place(){do{food={x:Math.floor(Math.random()*N),y:Math.floor(Math.random()*N)}}while(snake.some(s=>s.x===food.x&&s.y===food.y))}
-function upd(){document.getElementById('s').textContent=score}
-function draw(){x.fillStyle='#0f1a30';x.fillRect(0,0,360,360);x.fillStyle='#ff6b7a';x.fillRect(food.x*cell+2,food.y*cell+2,cell-4,cell-4);
-snake.forEach((s,i)=>{x.fillStyle=i?'#2fd68a':'#fff';x.fillRect(s.x*cell+1,s.y*cell+1,cell-2,cell-2)})}
-function step(){const h={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
-if(h.x<0||h.y<0||h.x>=N||h.y>=N||snake.some(s=>s.x===h.x&&s.y===h.y)){stop();say('انتهت اللعبة! النقاط: '+score);return}
-snake.unshift(h);if(h.x===food.x&&h.y===food.y){score+=10;best=Math.max(best,score);localStorage.setItem('snake_best',best);place()}else snake.pop();upd();draw()}
-function stop(){run=false;clearInterval(timer);document.getElementById('b').textContent=best}
-function say(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;inset-inline:16px;bottom:16px;background:#2d81ff;color:#fff;padding:12px;border-radius:10px;font-weight:800;text-align:center;z-index:9';document.body.appendChild(d);setTimeout(()=>d.remove(),2200)}
-document.getElementById('start').onclick=()=>{if(run)return;reset();run=true;timer=setInterval(step,130)};
-function setD(dx,dy){if(dir.x===-dx&&dir.y===-dy)return;dir={x:dx,y:dy}}
-document.querySelectorAll('.pad button').forEach(b=>b.onclick=()=>{const[a,c]=b.dataset.d.split(',').map(Number);setD(a,c)});
-addEventListener('keydown',e=>{const m={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(m)setD(m[0],m[1])});
-let tx,ty;cv.addEventListener('touchstart',e=>{tx=e.touches[0].clientX;ty=e.touches[0].clientY},{passive:true});
-cv.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-ty;if(Math.abs(dx)>Math.abs(dy))setD(Math.sign(dx),0);else setD(0,Math.sign(dy))},{passive:true});
-reset();
-</script></body></html>`
-  log('  ✓ playable snake generated', 'ok')
-  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
-}
-
-function game2048(title, d, log) {
-  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title><style>
-body{margin:0;font-family:${esc(d.font)};background:${esc(d.c0)};color:#fff;text-align:center;padding:16px}
-.grid{display:grid;grid-template-columns:repeat(4,72px);gap:8px;justify-content:center;margin:14px auto}
-.cell{width:72px;height:72px;border-radius:12px;background:#1c2c4d;display:grid;place-items:center;font-size:26px;font-weight:900}
-button{background:${esc(d.c1)};color:#fff;border:0;border-radius:10px;padding:12px 24px;font-weight:900}
-</style></head><body><h1>2048</h1><div>النقاط: <b id="s">0</b></div>
-<div class="grid" id="g"></div><button onclick="init()">لعبة جديدة</button>
-<p style="opacity:.7">اسحب أو استخدم الأسهم</p><script>
-let b,s;const g=document.getElementById('g');
-function say(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;inset-inline:16px;bottom:16px;background:#2d81ff;color:#fff;padding:12px;border-radius:10px;font-weight:800;text-align:center;z-index:9';document.body.appendChild(d);setTimeout(()=>d.remove(),2400)}
-function init(){b=Array(16).fill(0);s=0;add();add();draw()}
-function add(){const e=b.map((v,i)=>v?null:i).filter(v=>v!==null);if(!e.length)return;b[e[Math.floor(Math.random()*e.length)]]=Math.random()<.9?2:4}
-function draw(){g.innerHTML='';b.forEach(v=>{const d=document.createElement('div');d.className='cell';d.textContent=v||'';d.style.background=v?['#2d81ff','#38bdf8','#2fd68a','#ffb43c','#ff6b7a','#8b5cf6','#f472b6','#facc15','#fff'][Math.min(8,Math.log2(v))]:'#1c2c4d';d.style.color=v>4?'#111':'#fff';g.appendChild(d)});document.getElementById('s').textContent=s}
-function move(dir){let moved=false;const nb=[...b];
-for(let r=0;r<4;r++){let row=[];for(let c=0;c<4;c++){let i;if(dir==='l')i=r*4+c;if(dir==='r')i=r*4+(3-c);if(dir==='u')i=c*4+r;if(dir==='d')i=(3-c)*4+r;if(nb[i])row.push(nb[i])}
-let out=[];for(let i=0;i<row.length;i++){if(row[i]===row[i+1]){out.push(row[i]*2);s+=row[i]*2;i++;moved=true}else out.push(row[i])}
-while(out.length<4)out.push(0);
-for(let c=0;c<4;c++){let i;if(dir==='l')i=r*4+c;if(dir==='r')i=r*4+(3-c);if(dir==='u')i=c*4+r;if(dir==='d')i=(3-c)*4+r;if(nb[i]!==out[c])moved=true;nb[i]=out[c]}}
-if(moved){b=nb;add();draw();if(!b.includes(0)&&!can())say('انتهت اللعبة! النقاط: '+s)}}
-function can(){for(let i=0;i<16;i++){if(!b[i])return true;if(i%4<3&&b[i]===b[i+1])return true;if(i<12&&b[i]===b[i+4])return true}return false}
-addEventListener('keydown',e=>{const m={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',ArrowDown:'d'}[e.key];if(m)move(m)});
-let tx,ty;g.addEventListener('touchstart',e=>{tx=e.touches[0].clientX;ty=e.touches[0].clientY},{passive:true});
-g.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-ty;if(Math.abs(dx)>Math.abs(dy))move(dx>0?'r':'l');else move(dy>0?'d':'u')},{passive:true});
-init();
-</script></body></html>`
-  log('  ✓ playable 2048 generated', 'ok')
-  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
-}
-
-function gameMemory(title, d, log) {
-  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title><style>
-body{margin:0;font-family:${esc(d.font)};background:${esc(d.c0)};color:#fff;text-align:center;padding:16px}
-.grid{display:grid;grid-template-columns:repeat(4,74px);gap:10px;justify-content:center;margin:16px auto}
-.card{width:74px;height:74px;border-radius:12px;background:#1c2c4d;display:grid;place-items:center;font-size:34px;cursor:pointer;transition:.2s}
-.card.open{background:#fff}.card.done{background:#2fd68a;opacity:.85}
-button{background:${esc(d.c1)};color:#fff;border:0;border-radius:10px;padding:12px 24px;font-weight:900}
-</style></head><body><h1>🧠 ${esc(title)}</h1><div>المحاولات: <b id="t">0</b> · الأزواج: <b id="m">0</b>/8</div>
-<div class="grid" id="g"></div><button onclick="init()">لعبة جديدة</button><script>
-const E=['🍎','🚀','🎮','⭐','🌙','🔥','💎','🎵'];let first,lock,tries,matched;
-function say(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;inset-inline:16px;bottom:16px;background:#2d81ff;color:#fff;padding:12px;border-radius:10px;font-weight:800;text-align:center;z-index:9';document.body.appendChild(d);setTimeout(()=>d.remove(),2400)}
-function init(){const deck=[...E,...E].sort(()=>Math.random()-.5);first=null;lock=false;tries=0;matched=0;
-document.getElementById('t').textContent=0;document.getElementById('m').textContent=0;
-const g=document.getElementById('g');g.innerHTML='';
-deck.forEach(e=>{const c=document.createElement('div');c.className='card';c.dataset.e=e;c.textContent='?';
-c.onclick=()=>{if(lock||c.classList.contains('open')||c.classList.contains('done'))return;c.classList.add('open');c.textContent=e;
-if(!first){first=c;return}tries++;document.getElementById('t').textContent=tries;
-if(first.dataset.e===e){first.classList.add('done');c.classList.add('done');matched++;document.getElementById('m').textContent=matched;first=null;if(matched===8)setTimeout(()=>say('🎉 فزت في '+tries+' محاولة!'),300)}
-else{lock=true;const a=first;first=null;setTimeout(()=>{a.classList.remove('open');a.textContent='?';c.classList.remove('open');c.textContent='?';lock=false},700)}};
-g.appendChild(c)})}
-init();
-</script></body></html>`
-  log('  ✓ playable memory game generated', 'ok')
-  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline' }
+  const hit = matchEngine(prompt) || ENGINES[0]
+  log(`  → game engine: ${hit.label} (${hit.id})`, 'dim')
+  const html = hit.make(d, title)
+  log(`  ✓ playable game generated — ${hit.label}`, 'ok')
+  return { files: { 'index.html': hardenForSandbox(html) }, entry: 'index.html', engine: 'offline:' + hit.id }
 }
 
 function buildApp(title, prompt, d, log) {
